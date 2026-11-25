@@ -1,0 +1,6 @@
+{
+  "name": "Pantau Listrik Samarinda",
+  "description": "Dashboard informasi pemadaman listrik terjadwal, laporan warga, dan pemetaan wilayah terdampak di Samarinda secara real-time.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

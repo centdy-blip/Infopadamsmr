@@ -1,0 +1,251 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny seluruh jalur yang tidak diizinkan secara eksplisit
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'centdy@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+        (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidOutageAnnouncement(data) {
+      return data.keys().hasAll([
+          'title',
+          'status',
+          'unit',
+          'date',
+          'start_time',
+          'end_time',
+          'timezone',
+          'areas',
+          'schedule_may_change',
+          'source_label',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title',
+          'status',
+          'unit',
+          'date',
+          'start_time',
+          'end_time',
+          'timezone',
+          'areas',
+          'areaPins',
+          'reason',
+          'advisory',
+          'schedule_may_change',
+          'schedule_change_note',
+          'source_label',
+          'source_url',
+          'category',
+          'affected_facilities',
+          'restoration_stage',
+          'actual_restored_at',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 160 &&
+        data.status is string && data.status in ['scheduled', 'citizen_report', 'completed'] &&
+        data.unit is string && data.unit.size() >= 2 && data.unit.size() <= 140 &&
+        data.date is string && data.date.size() == 10 && data.date.matches('^(19|20)\\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$') &&
+        data.start_time is string && data.start_time.size() == 5 && data.start_time.matches('^([01]\\d|2[0-4]):[0-5]\\d$') &&
+        data.end_time is string && data.end_time.size() == 5 && data.end_time.matches('^([01]\\d|2[0-4]):[0-5]\\d$') &&
+        data.timezone is string && data.timezone == 'Asia/Makassar' &&
+        data.areas is list && data.areas.size() >= 1 && data.areas.size() <= 50 &&
+        data.areas[0] is string && data.areas[0].size() >= 1 && data.areas[0].size() <= 160 &&
+        (!('areaPins' in data) || (
+          data.areaPins is list &&
+          data.areaPins.size() <= 50 &&
+          (data.areaPins.size() == 0 || (
+            data.areaPins[0] is map &&
+            data.areaPins[0].keys().hasOnly(['name', 'lat', 'lng', 'displayName', 'source', 'isInitialCenterMarker']) &&
+            data.areaPins[0].lat is number &&
+            data.areaPins[0].lng is number &&
+            data.areaPins[0].lat >= -90 && data.areaPins[0].lat <= 90 &&
+            data.areaPins[0].lng >= -180 && data.areaPins[0].lng <= 180
+          ))
+        )) &&
+        (!('reason' in data) || (data.reason is string && data.reason.size() <= 600)) &&
+        (!('advisory' in data) || (data.advisory is string && data.advisory.size() <= 500)) &&
+        data.schedule_may_change is bool &&
+        (!('schedule_change_note' in data) || (data.schedule_change_note is string && data.schedule_change_note.size() <= 400)) &&
+        data.source_label is string && data.source_label.size() >= 3 && data.source_label.size() <= 240 &&
+        (!('source_url' in data) || (data.source_url is string && data.source_url.size() >= 8 && data.source_url.size() <= 300 && data.source_url.matches('^https?://.*'))) &&
+        (!('category' in data) || (data.category is string && data.category in ['maintenance', 'emergency', 'grid_work', 'citizen'])) &&
+        (!('affected_facilities' in data) || (
+          data.affected_facilities is list &&
+          data.affected_facilities.size() <= 15 &&
+          (data.affected_facilities.size() == 0 || (
+            data.affected_facilities[0] is string &&
+            data.affected_facilities[0].size() >= 2 &&
+            data.affected_facilities[0].size() <= 100
+          ))
+        )) &&
+        (!('restoration_stage' in data) || (data.restoration_stage is string && data.restoration_stage in ['outage', 'gradual_restoration', 'testing', 'restored'])) &&
+        (!('actual_restored_at' in data) || (data.actual_restored_at is string && data.actual_restored_at.size() >= 4 && data.actual_restored_at.size() <= 40)) &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminProfile(data) {
+      return data.keys().hasAll(['email', 'addedAt']) &&
+        data.keys().hasOnly(['email', 'addedAt']) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 180 &&
+        data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
+        data.addedAt is timestamp;
+    }
+
+    function isValidCitizenVerification(data) {
+      return data.keys().hasAll([
+          'condition',
+          'areaName',
+          'lat',
+          'lng',
+          'coordinateSource',
+          'reporterLabel',
+          'timezone',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'condition',
+          'areaName',
+          'district',
+          'relatedScheduleTitle',
+          'lat',
+          'lng',
+          'coordinateSource',
+          'note',
+          'reporterLabel',
+          'timezone',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.condition is string && data.condition in ['outage', 'power_on'] &&
+        data.areaName is string && data.areaName.size() >= 2 && data.areaName.size() <= 160 &&
+        (!('district' in data) || (data.district is string && data.district.size() <= 80)) &&
+        (!('relatedScheduleTitle' in data) || (data.relatedScheduleTitle is string && data.relatedScheduleTitle.size() <= 160)) &&
+        data.lat is number && data.lat >= -1.2 && data.lat <= 0.2 &&
+        data.lng is number && data.lng >= 116.5 && data.lng <= 118.0 &&
+        data.coordinateSource is string && data.coordinateSource.size() >= 3 && data.coordinateSource.size() <= 100 &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+        data.reporterLabel is string && data.reporterLabel.size() >= 2 && data.reporterLabel.size() <= 60 &&
+        data.timezone is string && data.timezone == 'Asia/Makassar' &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /outages/{outageId} {
+      allow get: if isValidId(outageId);
+      allow list: if resource.data.timezone == 'Asia/Makassar';
+
+      allow create: if isValidId(outageId) &&
+        isVerifiedUser() &&
+        isValidOutageAnnouncement(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || incoming().status == 'citizen_report');
+
+      allow update: if isValidId(outageId) &&
+        isVerifiedUser() &&
+        isValidOutageAnnouncement(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().createdBy == request.auth.uid &&
+            existing().status != 'completed' &&
+            incoming().status in ['citizen_report', 'completed'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reason', 'restoration_stage', 'actual_restored_at', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(outageId) &&
+        isVerifiedUser() &&
+        (isAdmin() || (existing().createdBy == request.auth.uid && existing().status == 'citizen_report'));
+    }
+
+    match /verifications/{verificationId} {
+      allow get: if isValidId(verificationId);
+      allow list: if resource.data.timezone == 'Asia/Makassar';
+
+      allow create: if isValidId(verificationId) &&
+        isVerifiedUser() &&
+        isValidCitizenVerification(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(verificationId) &&
+        isVerifiedUser() &&
+        isValidCitizenVerification(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().createdBy == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['condition', 'note', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(verificationId) &&
+        isVerifiedUser() &&
+        (isAdmin() || existing().createdBy == request.auth.uid);
+    }
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isVerifiedUser() && (request.auth.uid == uid || isBootstrappedAdmin());
+      allow list: if false;
+      allow create: if isValidId(uid) &&
+        isBootstrappedAdmin() &&
+        isValidAdminProfile(incoming()) &&
+        incoming().addedAt == request.time;
+      allow update: if isValidId(uid) &&
+        isBootstrappedAdmin() &&
+        isValidAdminProfile(incoming()) &&
+        incoming().addedAt == existing().addedAt;
+      allow delete: if isValidId(uid) && isBootstrappedAdmin();
+    }
+  }
+}

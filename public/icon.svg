@@ -1,0 +1,23 @@
+<svg viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="plnEmblemBg" x1="24" y1="24" x2="488" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#005B70" />
+      <stop offset="55%" stop-color="#0089A1" />
+      <stop offset="100%" stop-color="#00B4D8" />
+    </linearGradient>
+    <linearGradient id="plnBoltGold" x1="176" y1="90" x2="344" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FEF08A" />
+      <stop offset="50%" stop-color="#FACC15" />
+      <stop offset="100%" stop-color="#F59E0B" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="140" fill="url(#plnEmblemBg)" />
+  <circle cx="256" cy="256" r="180" stroke="#BAE6FD" stroke-opacity="0.34" stroke-width="18" stroke-dasharray="48 34" />
+  <path
+    d="M284 96L151 273H248L225 416L364 235H264L284 96Z"
+    fill="url(#plnBoltGold)"
+    stroke="#FFFFFF"
+    stroke-width="14"
+    stroke-linejoin="round"
+  />
+</svg>
