@@ -3,6 +3,7 @@ import {
   deleteDoc,
   deleteField,
   doc,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -24,6 +25,7 @@ import {
   formatTimeRangeWita,
   getTimeHours,
   getWitaClockInfo,
+  getWitaTodayIso,
 } from "../utils/dateFormatter.js";
 import { sanitizeHttpUrl } from "../utils/urlSanitizer.js";
 
@@ -56,6 +58,65 @@ function handleFirestoreError(error, operationType, path) {
   };
   console.error("Firestore Error: ", JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
+}
+
+export function getReadableFirestoreError(
+  error,
+  fallbackMessage = "Terjadi kendala saat menyimpan data. Silakan coba lagi."
+) {
+  if (!error) return fallbackMessage;
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  let extracted = rawMessage;
+
+  if (rawMessage.trim().startsWith("{")) {
+    try {
+      const parsed = JSON.parse(rawMessage);
+      if (parsed && typeof parsed.error === "string") {
+        extracted = parsed.error;
+      }
+    } catch {
+      // Gunakan pesan asli jika bukan JSON valid
+    }
+  }
+
+  const lower = extracted.toLowerCase();
+  if (lower.includes("permission-denied") || lower.includes("missing or insufficient permissions")) {
+    return "Anda tidak memiliki izin untuk mengubah data ini. Pastikan akun sudah masuk dan terverifikasi.";
+  }
+  if (lower.includes("unauthenticated")) {
+    return "Sesi login berakhir. Silakan masuk ulang dengan akun Google Anda.";
+  }
+  if (lower.includes("unavailable") || lower.includes("network") || lower.includes("offline")) {
+    return "Koneksi ke server terputus. Periksa jaringan internet Anda lalu coba lagi.";
+  }
+  if (lower.includes("not-found")) {
+    return "Data yang dimaksud sudah tidak tersedia atau telah dihapus.";
+  }
+  if (lower.includes("resource-exhausted")) {
+    return "Permintaan sedang padat. Tunggu beberapa saat lalu coba lagi.";
+  }
+
+  return extracted && !extracted.trim().startsWith("{")
+    ? extracted
+    : fallbackMessage;
+}
+
+function normalizeStrictIsoDate(value) {
+  const raw = String(value || "").trim();
+  if (/^(19|20)\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(raw)) {
+    return raw;
+  }
+  return getWitaTodayIso();
+}
+
+function normalizeStrictTime(value, fallback) {
+  const raw = String(value || "").trim();
+  const match = raw.match(/^([01]\d|2[0-4]):([0-5]\d)$/);
+  if (!match) return fallback;
+  const hh = Number(match[1]);
+  const mm = Number(match[2]);
+  if (hh === 24 && mm > 0) return fallback;
+  return raw;
 }
 
 function normalizeTimestamp(value) {
@@ -95,21 +156,117 @@ export function saveCachedOutages(items) {
   }
 }
 
+function isValidOutageId(id) {
+  return typeof id === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(id);
+}
+
 export function loadCachedOutages() {
   if (typeof window === "undefined") return [];
   try {
     const raw = window.localStorage.getItem(OUTAGES_CACHE_KEY);
-    if (!raw) return [];
+    if (!raw || raw.length > 500_000) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item) =>
-        item &&
-        typeof item === "object" &&
-        typeof item.id === "string" &&
-        typeof item.title === "string" &&
-        Array.isArray(item.areas)
-    );
+    return parsed
+      .filter(
+        (item) =>
+          item &&
+          typeof item === "object" &&
+          !Array.isArray(item) &&
+          isValidOutageId(item.id) &&
+          typeof item.title === "string" &&
+          ["scheduled", "citizen_report", "completed"].includes(item.status) &&
+          Array.isArray(item.areas)
+      )
+      .slice(0, 120)
+      .map((item) => {
+        const cleanAreas = item.areas
+          .filter((a) => typeof a === "string" && a.trim().length > 0)
+          .map((a) => a.trim().slice(0, 160))
+          .slice(0, 50);
+        const safeUrl = sanitizeHttpUrl(item.source_url);
+        const normalized = {
+          id: item.id,
+          title: item.title.trim().slice(0, 160),
+          status: item.status,
+          unit:
+            typeof item.unit === "string" && item.unit.trim()
+              ? item.unit.trim().slice(0, 140)
+              : "PLN ULP Samarinda Ilir",
+          date: normalizeStrictIsoDate(item.date),
+          start_time: normalizeStrictTime(item.start_time, "09:00"),
+          end_time: normalizeStrictTime(item.end_time, "13:00"),
+          timezone: "Asia/Makassar",
+          areas: cleanAreas,
+          areaPins: attachKnownPins(
+            cleanAreas,
+            Array.isArray(item.areaPins) ? item.areaPins : []
+          ),
+          schedule_may_change:
+            typeof item.schedule_may_change === "boolean"
+              ? item.schedule_may_change
+              : true,
+        };
+        if (typeof item.reason === "string" && item.reason.trim()) {
+          normalized.reason = item.reason.trim().slice(0, 600);
+        }
+        if (typeof item.advisory === "string" && item.advisory.trim()) {
+          normalized.advisory = item.advisory.trim().slice(0, 500);
+        }
+        if (
+          typeof item.schedule_change_note === "string" &&
+          item.schedule_change_note.trim()
+        ) {
+          normalized.schedule_change_note = item.schedule_change_note
+            .trim()
+            .slice(0, 400);
+        }
+        if (typeof item.source_label === "string" && item.source_label.trim()) {
+          normalized.source_label = item.source_label.trim().slice(0, 240);
+        }
+        if (safeUrl) {
+          normalized.source_url = safeUrl;
+        }
+        if (
+          ["maintenance", "emergency", "grid_work", "citizen"].includes(
+            item.category
+          )
+        ) {
+          normalized.category = item.category;
+        }
+        if (Array.isArray(item.affected_facilities)) {
+          const facilities = item.affected_facilities
+            .filter((f) => typeof f === "string" && f.trim().length >= 2)
+            .map((f) => f.trim().slice(0, 100))
+            .slice(0, 15);
+          if (facilities.length > 0) {
+            normalized.affected_facilities = facilities;
+          }
+        }
+        if (
+          ["outage", "gradual_restoration", "testing", "restored"].includes(
+            item.restoration_stage
+          )
+        ) {
+          normalized.restoration_stage = item.restoration_stage;
+        }
+        if (
+          typeof item.actual_restored_at === "string" &&
+          item.actual_restored_at.trim()
+        ) {
+          normalized.actual_restored_at = item.actual_restored_at
+            .trim()
+            .slice(0, 40);
+        }
+        if (typeof item.last_updated === "string" && item.last_updated.trim()) {
+          normalized.last_updated = item.last_updated.trim().slice(0, 40);
+        }
+        if (typeof item.createdBy === "string" && item.createdBy.trim()) {
+          normalized.createdBy = item.createdBy.trim().slice(0, 128);
+        }
+        return normalized;
+      })
+      .filter((item) => item.areas.length > 0);
   } catch {
     return [];
   }
@@ -122,7 +279,8 @@ export function subscribeToOutages(onData, onError) {
   const pathForOnSnapshot = "outages";
   const outagesQuery = query(
     collection(db, pathForOnSnapshot),
-    where("timezone", "==", "Asia/Makassar")
+    where("timezone", "==", "Asia/Makassar"),
+    limit(120)
   );
 
   return onSnapshot(
@@ -197,27 +355,29 @@ export async function createOutage(outageInput, user) {
 
   const prefix =
     outageInput.status === "citizen_report" ? "report" : "scheduled";
-  const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(outageInput.date || "")
-    ? outageInput.date
-    : "2026-11-17";
+  const safeDate = normalizeStrictIsoDate(outageInput.date);
   const docId = `${prefix}-${safeDate}-${Date.now()}`;
+  if (!isValidOutageId(docId)) {
+    throw new Error("ID pengumuman tidak valid.");
+  }
   const path = `outages/${docId}`;
+  const allowedStatus = ["scheduled", "citizen_report", "completed"].includes(
+    outageInput.status
+  )
+    ? outageInput.status
+    : "scheduled";
 
   const payload = {
     title: String(outageInput.title || "Penghentian sementara aliran listrik")
       .trim()
       .slice(0, 160),
-    status: outageInput.status || "scheduled",
+    status: allowedStatus,
     unit: String(outageInput.unit || "PLN ULP Samarinda Ilir")
       .trim()
       .slice(0, 140),
     date: safeDate,
-    start_time: /^\d{2}:\d{2}$/.test(outageInput.start_time || "")
-      ? outageInput.start_time
-      : "09:00",
-    end_time: /^\d{2}:\d{2}$/.test(outageInput.end_time || "")
-      ? outageInput.end_time
-      : "13:00",
+    start_time: normalizeStrictTime(outageInput.start_time, "09:00"),
+    end_time: normalizeStrictTime(outageInput.end_time, "13:00"),
     timezone: "Asia/Makassar",
     areas: sanitizedAreas,
     areaPins: attachKnownPins(sanitizedAreas, sanitizedPins),
@@ -297,7 +457,7 @@ export async function createOutage(outageInput, user) {
  * Memperbarui isi jadwal pengumuman yang sudah terbit di Firestore.
  */
 export async function updateOutage(outageId, outageInput) {
-  if (!outageId) {
+  if (!isValidOutageId(outageId)) {
     throw new Error("ID pengumuman tidak valid.");
   }
 
@@ -328,9 +488,7 @@ export async function updateOutage(outageId, outageInput) {
       isInitialCenterMarker: Boolean(pin.isInitialCenterMarker),
     }));
 
-  const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(outageInput.date || "")
-    ? outageInput.date
-    : "2026-11-17";
+  const safeDate = normalizeStrictIsoDate(outageInput.date);
 
   const payload = {
     title: String(outageInput.title || "Penghentian sementara aliran listrik")
@@ -341,12 +499,8 @@ export async function updateOutage(outageId, outageInput) {
       .trim()
       .slice(0, 140),
     date: safeDate,
-    start_time: /^\d{2}:\d{2}$/.test(outageInput.start_time || "")
-      ? outageInput.start_time
-      : "09:00",
-    end_time: /^\d{2}:\d{2}$/.test(outageInput.end_time || "")
-      ? outageInput.end_time
-      : "13:00",
+    start_time: normalizeStrictTime(outageInput.start_time, "09:00"),
+    end_time: normalizeStrictTime(outageInput.end_time, "13:00"),
     timezone: "Asia/Makassar",
     areas: sanitizedAreas,
     areaPins: attachKnownPins(sanitizedAreas, sanitizedPins),
@@ -415,6 +569,12 @@ export async function updateOutage(outageId, outageInput) {
  * Memperbarui status pengumuman (misalnya menjadi "completed" / Selesai).
  */
 export async function updateOutageStatus(outageId, nextStatus, extra = {}) {
+  if (!isValidOutageId(outageId)) {
+    throw new Error("ID pengumuman tidak valid.");
+  }
+  if (!["scheduled", "citizen_report", "completed"].includes(nextStatus)) {
+    throw new Error("Status pengumuman tidak valid.");
+  }
   const path = `outages/${outageId}`;
   const updates = {
     status: nextStatus,
@@ -441,6 +601,9 @@ export async function updateOutageStatus(outageId, nextStatus, extra = {}) {
  * Memperbarui tahap pemulihan bertahap pada jadwal aktif (untuk admin/pengelola).
  */
 export async function updateOutageRestorationStage(outageId, nextStage) {
+  if (!isValidOutageId(outageId)) {
+    throw new Error("ID pengumuman tidak valid.");
+  }
   if (
     !["outage", "gradual_restoration", "testing", "restored"].includes(
       nextStage
@@ -463,6 +626,9 @@ export async function updateOutageRestorationStage(outageId, nextStage) {
  * Menghapus pengumuman dari Firestore.
  */
 export async function deleteOutage(outageId) {
+  if (!isValidOutageId(outageId)) {
+    throw new Error("ID pengumuman tidak valid.");
+  }
   const path = `outages/${outageId}`;
   try {
     await deleteDoc(doc(db, "outages", outageId));

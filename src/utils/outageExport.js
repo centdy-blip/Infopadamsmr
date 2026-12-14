@@ -8,7 +8,7 @@ import {
 
 function escapeCsvCell(value) {
   let str = String(value ?? "").replace(/\r?\n/g, " ");
-  if (/^[\t\r ]*[=+\-@]/.test(str)) {
+  if (/^[\t\r ]*[=+\-@|]/.test(str)) {
     str = `'${str}`;
   }
   if (/[",;\n]/.test(str)) {

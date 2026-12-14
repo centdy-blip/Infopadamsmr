@@ -204,7 +204,8 @@
           "type": "string",
           "minLength": 2,
           "maxLength": 60,
-          "description": "Nama panggilan atau label pelapor tanpa data sensitif"
+          "pattern": "^[^@]*$",
+          "description": "Nama panggilan atau label pelapor tanpa data sensitif atau alamat email"
         },
         "timezone": {
           "type": "string",
@@ -226,6 +227,32 @@
           "type": "string",
           "format": "date-time",
           "description": "Timestamp pembaruan terakhir dari server"
+        },
+        "adminStatus": {
+          "type": "string",
+          "enum": ["pending", "verified", "rejected"],
+          "description": "Status verifikasi oleh admin: pending (menunggu), verified (terverifikasi), atau rejected (ditolak)"
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Catatan tindak lanjut atau alasan moderasi oleh admin"
+        },
+        "verifiedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID admin yang memverifikasi laporan warga"
+        },
+        "verifiedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp verifikasi admin dari server"
+        },
+        "promotedOutageId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "ID pengumuman resmi terkait jika laporan warga dipromosikan ke jadwal"
         }
       },
       "required": [

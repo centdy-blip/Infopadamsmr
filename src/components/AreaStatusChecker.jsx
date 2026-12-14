@@ -65,7 +65,7 @@ export default function AreaStatusChecker({
       },
       () => {
         setGpsError(
-          "Tidak dapat mengakses GPS. Izinkan akses lokasi atau ketik nama jalan di kolom sebelah."
+          "Tidak dapat mengakses GPS. Izinkan akses lokasi atau ketik nama jalan di kolom pencarian."
         );
         setGpsLoading(false);
       },
@@ -77,7 +77,9 @@ export default function AreaStatusChecker({
     const cleanQuery = queryText.trim().toLowerCase();
     if (!cleanQuery && !gpsPoint) return null;
 
-    const activeOutages = outages.filter((item) => item && item.status !== "completed");
+    const activeOutages = outages.filter(
+      (item) => item && item.status !== "completed"
+    );
     const matchedEntries = [];
 
     for (const outage of activeOutages) {
@@ -94,9 +96,17 @@ export default function AreaStatusChecker({
 
       if (gpsPoint) {
         for (const area of areas) {
-          const pin = getAreaMarkerCoordinate(area, existingByName.get(area) || null);
+          const pin = getAreaMarkerCoordinate(
+            area,
+            existingByName.get(area) || null
+          );
           if (!pin || pin.isInitialCenterMarker) continue;
-          const dist = haversineDistanceKm(gpsPoint.lat, gpsPoint.lng, pin.lat, pin.lng);
+          const dist = haversineDistanceKm(
+            gpsPoint.lat,
+            gpsPoint.lng,
+            pin.lat,
+            pin.lng
+          );
           if (dist <= 1.6 && dist < distanceKm) {
             distanceKm = dist;
             matchedArea = area;
@@ -143,8 +153,13 @@ export default function AreaStatusChecker({
       }
     }
 
-    // Prioritaskan yang sedang padam saat ini, lalu yang terdekat waktunya
-    const phasePriority = { active: 0, elapsed: 1, upcoming: 2, scheduled: 3, past: 4 };
+    const phasePriority = {
+      active: 0,
+      elapsed: 1,
+      upcoming: 2,
+      scheduled: 3,
+      past: 4,
+    };
     matchedEntries.sort((a, b) => {
       const pa = phasePriority[a.live.phase] ?? 9;
       const pb = phasePriority[b.live.phase] ?? 9;
@@ -155,22 +170,23 @@ export default function AreaStatusChecker({
       return String(a.outage.date).localeCompare(String(b.outage.date));
     });
 
-    // Cek juga laporan warga terbaru (<= 1.6 km atau cocok kata kunci)
     const nowMs = nowDate instanceof Date ? nowDate.getTime() : Date.now();
-    const recentVerifications = (Array.isArray(verifications) ? verifications : []).filter(
-      (v) => {
-        if (!v) return false;
-        const ts = Date.parse(v.updatedAtIso || v.createdAtIso || "");
-        if (!Number.isNaN(ts) && nowMs - ts > 18 * 60 * 60 * 1000) return false;
-        if (gpsPoint) {
-          return haversineDistanceKm(gpsPoint.lat, gpsPoint.lng, v.lat, v.lng) <= 1.6;
-        }
+    const recentVerifications = (
+      Array.isArray(verifications) ? verifications : []
+    ).filter((v) => {
+      if (!v) return false;
+      const ts = Date.parse(v.updatedAtIso || v.createdAtIso || "");
+      if (!Number.isNaN(ts) && nowMs - ts > 18 * 60 * 60 * 1000) return false;
+      if (gpsPoint) {
         return (
-          String(v.areaName || "").toLowerCase().includes(cleanQuery) ||
-          String(v.district || "").toLowerCase().includes(cleanQuery)
+          haversineDistanceKm(gpsPoint.lat, gpsPoint.lng, v.lat, v.lng) <= 1.6
         );
       }
-    );
+      return (
+        String(v.areaName || "").toLowerCase().includes(cleanQuery) ||
+        String(v.district || "").toLowerCase().includes(cleanQuery)
+      );
+    });
 
     const citizenOutageCount = recentVerifications.filter(
       (v) => v.condition !== "power_on"
@@ -220,22 +236,22 @@ export default function AreaStatusChecker({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
       aria-label="Cek cepat status listrik di lokasi saya"
-      className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs"
+      className="civic-card flex h-full flex-col justify-between rounded-2xl border border-[var(--pls-border)] bg-[var(--pls-surface)] p-4 transition-colors sm:p-5"
     >
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <div className="space-y-3">
         <div className="min-w-0">
-          <h2 className="text-sm font-bold text-slate-900">
-            Cek Cepat: Apakah Lokasi Saya Terdampak?
+          <h2 className="text-sm font-bold text-[var(--pls-text)] sm:text-base">
+            Cek Status Lokasi Saya
           </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Ketik nama jalan/perumahan atau cek otomatis dalam radius 1,6 km dari GPS Anda
+          <p className="mt-0.5 text-xs leading-relaxed text-[var(--pls-text-muted)]">
+            Ketik nama jalan/perumahan atau deteksi otomatis dalam radius 1,6 km dari GPS Anda.
           </p>
         </div>
 
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative min-w-[230px] flex-1 sm:w-64">
+          <div className="relative flex-1">
             <Search
-              className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
+              className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--pls-text-subtle)]"
               aria-hidden="true"
             />
             <label htmlFor="quick-area-status-input" className="sr-only">
@@ -250,8 +266,8 @@ export default function AreaStatusChecker({
                 if (gpsPoint) setGpsPoint(null);
                 if (gpsError) setGpsError("");
               }}
-              placeholder="Cek cepat jalan/perumahan..."
-              className="min-h-[40px] w-full rounded-xl border border-slate-200 bg-slate-50/70 py-1.5 pr-8 pl-9 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#007A91] focus:bg-white focus:outline-none sm:text-sm"
+              placeholder="Ketik jalan atau perumahan..."
+              className="min-h-[44px] w-full rounded-xl border border-[var(--pls-border)] bg-[var(--pls-surface-muted)] py-2 pr-10 pl-10 text-sm text-[var(--pls-text)] placeholder:text-[var(--pls-text-subtle)] focus:border-[var(--pls-brand)] focus:bg-[var(--pls-surface)] focus:outline-none"
             />
             {(queryText || gpsPoint) && (
               <button
@@ -262,9 +278,9 @@ export default function AreaStatusChecker({
                   setGpsError("");
                 }}
                 aria-label="Bersihkan cek lokasi"
-                className="absolute top-1/2 right-2 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-800"
+                className="absolute top-1/2 right-1.5 flex min-h-[36px] min-w-[36px] -translate-y-1/2 items-center justify-center rounded-lg text-[var(--pls-text-subtle)] hover:bg-[var(--pls-surface-hover)] hover:text-[var(--pls-text)]"
               >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -273,64 +289,64 @@ export default function AreaStatusChecker({
             type="button"
             onClick={handleCheckGps}
             disabled={gpsLoading}
-            className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#006B80] to-[#008EA8] px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-white shadow-xs transition-all hover:from-[#005B6E] hover:to-[#007A91] disabled:opacity-60"
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#006B80] to-[#008EA8] px-4 py-2 text-xs font-semibold whitespace-nowrap text-white shadow-xs transition-all hover:from-[#005B6E] hover:to-[#007A91] disabled:opacity-60"
           >
-            <LocateFixed className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{gpsLoading ? "Mendeteksi GPS..." : "Cek via GPS Saya"}</span>
+            <LocateFixed className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{gpsLoading ? "Mendeteksi GPS..." : "Cek via GPS"}</span>
           </button>
         </div>
-      </div>
 
-      {gpsError && (
-        <p role="alert" className="mt-2.5 text-xs font-medium text-amber-800">
-          {gpsError}
-        </p>
-      )}
+        {gpsError && (
+          <p role="alert" className="text-xs font-medium text-amber-800 dark:text-amber-300">
+            {gpsError}
+          </p>
+        )}
+      </div>
 
       {evaluation && (
         <div
-          className={`mt-3 flex flex-col gap-3 rounded-xl border p-3.5 sm:flex-row sm:items-center sm:justify-between ${
+          className={`mt-3.5 rounded-xl border px-3.5 py-3 text-xs ${
             evaluation.verdictTone === "active" ||
             evaluation.verdictTone === "citizen_outage"
-              ? "border-red-200 bg-red-50/75"
+              ? "border-red-200/80 bg-red-50/90 text-red-950 dark:border-red-800/60 dark:bg-red-950/45 dark:text-red-100"
               : evaluation.verdictTone === "upcoming"
-                ? "border-amber-200 bg-amber-50/75"
-                : "border-emerald-200 bg-emerald-50/70"
+                ? "border-amber-200/80 bg-amber-50/90 text-amber-950 dark:border-amber-800/60 dark:bg-amber-950/45 dark:text-amber-100"
+                : "border-emerald-200/80 bg-emerald-50/85 text-emerald-950 dark:border-emerald-800/60 dark:bg-emerald-950/45 dark:text-emerald-100"
           }`}
         >
-          <div className="flex min-w-0 items-start gap-2.5">
+          <div className="flex items-start gap-2.5">
             {evaluation.verdictTone === "active" ||
             evaluation.verdictTone === "citizen_outage" ? (
               <AlertTriangle
-                className="mt-0.5 h-5 w-5 shrink-0 text-red-600"
+                className="mt-0.5 h-4.5 w-4.5 shrink-0 text-red-600 dark:text-red-400"
                 aria-hidden="true"
               />
             ) : evaluation.verdictTone === "upcoming" ? (
               <Clock
-                className="mt-0.5 h-5 w-5 shrink-0 text-amber-700"
+                className="mt-0.5 h-4.5 w-4.5 shrink-0 text-amber-700 dark:text-amber-400"
                 aria-hidden="true"
               />
             ) : (
               <CheckCircle2
-                className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600"
+                className="mt-0.5 h-4.5 w-4.5 shrink-0 text-emerald-600 dark:text-emerald-400"
                 aria-hidden="true"
               />
             )}
 
-            <div className="min-w-0 space-y-0.5 text-xs">
+            <div className="min-w-0 flex-1 space-y-1">
               {evaluation.primary ? (
                 <>
-                  <p className="font-bold text-slate-900">
+                  <p className="font-bold text-[var(--pls-text)]">
                     {evaluation.verdictTone === "active"
                       ? `Sedang Padam — ${evaluation.primary.matchedArea}`
                       : `Masuk Jadwal Pemadaman — ${evaluation.primary.matchedArea}`}
                     {Number.isFinite(evaluation.primary.distanceKm) && (
-                      <span className="ml-1.5 font-mono font-semibold text-slate-600 tabular-nums">
+                      <span className="ml-1.5 font-mono font-semibold text-[var(--pls-text-muted)] tabular-nums">
                         ({formatDistLabel(evaluation.primary.distanceKm)} dari GPS)
                       </span>
                     )}
                   </p>
-                  <p className="text-slate-700">
+                  <p className="text-[var(--pls-text-muted)]">
                     <span className="font-mono font-semibold tabular-nums">
                       {formatIndonesianDate(
                         evaluation.primary.outage.date,
@@ -347,20 +363,20 @@ export default function AreaStatusChecker({
                 </>
               ) : evaluation.verdictTone === "citizen_outage" ? (
                 <>
-                  <p className="font-bold text-red-900">
+                  <p className="font-bold text-red-900 dark:text-red-200">
                     Terdeteksi Laporan Padam Warga di Sekitar Lokasi
                   </p>
-                  <p className="text-red-800">
+                  <p className="text-red-800 dark:text-red-300">
                     Tidak ada jadwal PLN terjadwal, namun {evaluation.citizenOutageCount}{" "}
                     laporan warga di radius lokasi menyebut listrik padam.
                   </p>
                 </>
               ) : (
                 <>
-                  <p className="font-bold text-emerald-950">
+                  <p className="font-bold text-emerald-950 dark:text-emerald-200">
                     Aman — Tidak Ada Jadwal Pemadaman Aktif ({evaluation.label})
                   </p>
-                  <p className="text-emerald-800">
+                  <p className="text-emerald-800 dark:text-emerald-300">
                     Tidak ditemukan jadwal aktif PLN maupun gangguan sekitar lokasi ini saat ini.
                   </p>
                 </>
@@ -368,57 +384,57 @@ export default function AreaStatusChecker({
 
               {(evaluation.citizenOutageCount > 0 ||
                 evaluation.citizenPowerOnCount > 0) && (
-                <p className="font-mono text-[11px] font-medium text-slate-600 tabular-nums">
+                <p className="font-mono text-[11px] font-medium text-[var(--pls-text-muted)] tabular-nums">
                   Verifikasi warga sekitar: {evaluation.citizenOutageCount} lapor padam ·{" "}
                   {evaluation.citizenPowerOnCount} masih menyala
                 </p>
               )}
+
+              <div className="flex flex-wrap items-center gap-2 pt-1.5">
+                {evaluation.primary?.matchedPinKey && onFocusPin && (
+                  <button
+                    type="button"
+                    onClick={() => onFocusPin(evaluation.primary.matchedPinKey)}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--pls-border)] bg-[var(--pls-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--pls-text)] shadow-2xs transition-colors hover:bg-[var(--pls-surface-hover)]"
+                  >
+                    <MapPin className="h-3.5 w-3.5 text-[var(--pls-brand)]" aria-hidden="true" />
+                    <span>Lihat di Peta</span>
+                  </button>
+                )}
+
+                {suggestedAreaName &&
+                  suggestedAreaName.length >= 2 &&
+                  !alreadyFavorited &&
+                  favoriteAreas.length < 5 &&
+                  onAddFavoriteArea && (
+                    <button
+                      type="button"
+                      onClick={() => onAddFavoriteArea(suggestedAreaName)}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-amber-200 bg-[var(--pls-surface)] px-3 py-1.5 text-xs font-semibold text-amber-900 shadow-2xs transition-colors hover:bg-amber-50 dark:border-amber-800/60 dark:text-amber-300 dark:hover:bg-amber-950/50"
+                    >
+                      <Star className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" aria-hidden="true" />
+                      <span>Pantau Lokasi</span>
+                    </button>
+                  )}
+
+                {onOpenVerificationModal && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenVerificationModal({
+                        areaName: suggestedAreaName || "",
+                        lat: gpsPoint?.lat,
+                        lng: gpsPoint?.lng,
+                      })
+                    }
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-cyan-200 bg-[var(--pls-surface)] px-3 py-1.5 text-xs font-semibold text-cyan-950 shadow-2xs transition-colors hover:bg-cyan-50 dark:border-cyan-800/60 dark:text-cyan-200 dark:hover:bg-cyan-950/50"
+                  >
+                    <Radio className="h-3.5 w-3.5 text-[var(--pls-brand)]" aria-hidden="true" />
+                    <span>Konfirmasi Kondisi</span>
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
-
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {evaluation.primary?.matchedPinKey && onFocusPin && (
-              <button
-                type="button"
-                onClick={() => onFocusPin(evaluation.primary.matchedPinKey)}
-                className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 hover:bg-slate-50"
-              >
-                <MapPin className="h-3.5 w-3.5 text-[#007A91]" aria-hidden="true" />
-                <span>Lihat di Peta</span>
-              </button>
-            )}
-
-            {suggestedAreaName &&
-              suggestedAreaName.length >= 2 &&
-              !alreadyFavorited &&
-              favoriteAreas.length < 5 &&
-              onAddFavoriteArea && (
-                <button
-                  type="button"
-                  onClick={() => onAddFavoriteArea(suggestedAreaName)}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-amber-300 bg-white px-2.5 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-50"
-                >
-                  <Star className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
-                  <span>Pantau Lokasi Ini</span>
-                </button>
-              )}
-
-            {onOpenVerificationModal && (
-              <button
-                type="button"
-                onClick={() =>
-                  onOpenVerificationModal({
-                    areaName: suggestedAreaName || "",
-                    lat: gpsPoint?.lat,
-                    lng: gpsPoint?.lng,
-                  })
-                }
-                className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-cyan-300 bg-white px-2.5 py-1 text-xs font-semibold text-cyan-950 hover:bg-cyan-50"
-              >
-                <Radio className="h-3.5 w-3.5 text-[#007A91]" aria-hidden="true" />
-                <span>Konfirmasi Kondisi</span>
-              </button>
-            )}
           </div>
         </div>
       )}

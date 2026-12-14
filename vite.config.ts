@@ -26,6 +26,9 @@ export default defineConfig(() => {
           description:
             'Dashboard informasi jadwal pemadaman listrik, tren ULP, dan pemetaan wilayah Samarinda secara real-time (WITA).',
           lang: 'id',
+          dir: 'ltr',
+          categories: ['utilities'],
+          prefer_related_applications: false,
           theme_color: '#007A91',
           background_color: '#EEF6F9',
           display: 'standalone',
@@ -163,7 +166,9 @@ export default defineConfig(() => {
           codeSplitting: {
             groups: [
               {name: 'react-vendor', test: /node_modules[\\/](react|react-dom|scheduler)/},
-              {name: 'firebase', test: /node_modules[\\/]firebase/},
+              {name: 'firebase-auth', test: /node_modules[\\/](@?firebase)[\\/]auth/},
+              {name: 'firebase-firestore', test: /node_modules[\\/](@?firebase)[\\/]firestore/},
+              {name: 'firebase-core', test: /node_modules[\\/](@?firebase)/},
               {name: 'recharts', test: /node_modules[\\/](recharts|d3-|victory-)/},
               {name: 'leaflet', test: /node_modules[\\/]leaflet/},
               {name: 'motion', test: /node_modules[\\/](motion|framer-motion)/},

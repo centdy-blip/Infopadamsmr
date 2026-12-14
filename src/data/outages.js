@@ -24,28 +24,28 @@ export const STATUS_CONFIG = {
     key: "scheduled",
     label: "Pemadaman terjadwal",
     filterLabel: "Terjadwal",
-    badgeClass: "bg-amber-50 text-amber-900 border-amber-200",
+    badgeClass: "bg-amber-50 text-amber-900 border-amber-200 dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-800/70",
     dotClass: "bg-amber-500",
   },
   citizen_report: {
     key: "citizen_report",
     label: "Laporan warga",
     filterLabel: "Laporan warga",
-    badgeClass: "bg-red-50 text-red-900 border-red-200",
+    badgeClass: "bg-red-50 text-red-900 border-red-200 dark:bg-red-950/50 dark:text-red-200 dark:border-red-800/70",
     dotClass: "bg-red-600",
   },
   completed: {
     key: "completed",
     label: "Selesai",
     filterLabel: "Selesai",
-    badgeClass: "bg-emerald-50 text-emerald-900 border-emerald-200",
+    badgeClass: "bg-emerald-50 text-emerald-900 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-200 dark:border-emerald-800/70",
     dotClass: "bg-emerald-600",
   },
   normal: {
     key: "normal",
     label: "Normal",
     filterLabel: "Normal",
-    badgeClass: "bg-emerald-50 text-emerald-900 border-emerald-200",
+    badgeClass: "bg-emerald-50 text-emerald-900 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-200 dark:border-emerald-800/70",
     dotClass: "bg-emerald-600",
   },
 };
@@ -55,25 +55,25 @@ export const CATEGORY_CONFIG = {
     key: "maintenance",
     label: "Pemeliharaan Terencana",
     shortLabel: "Terencana",
-    textClass: "text-cyan-800",
+    textClass: "text-cyan-800 dark:text-cyan-300",
   },
   emergency: {
     key: "emergency",
     label: "Gangguan / Darurat",
     shortLabel: "Gangguan",
-    textClass: "text-red-700",
+    textClass: "text-red-700 dark:text-red-400",
   },
   grid_work: {
     key: "grid_work",
     label: "Pekerjaan Jaringan",
     shortLabel: "Jaringan",
-    textClass: "text-amber-800",
+    textClass: "text-amber-800 dark:text-amber-300",
   },
   citizen: {
     key: "citizen",
     label: "Laporan Warga",
     shortLabel: "Warga",
-    textClass: "text-rose-700",
+    textClass: "text-rose-700 dark:text-rose-400",
   },
 };
 
@@ -81,22 +81,22 @@ export const RESTORATION_STAGE_CONFIG = {
   outage: {
     key: "outage",
     label: "Sedang Penanganan",
-    textClass: "text-red-700",
+    textClass: "text-red-700 dark:text-red-400",
   },
   gradual_restoration: {
     key: "gradual_restoration",
     label: "Pemulihan Bertahap",
-    textClass: "text-amber-800",
+    textClass: "text-amber-800 dark:text-amber-300",
   },
   testing: {
     key: "testing",
     label: "Uji Coba Penormalan",
-    textClass: "text-cyan-800",
+    textClass: "text-cyan-800 dark:text-cyan-300",
   },
   restored: {
     key: "restored",
     label: "Aliran Sudah Pulih",
-    textClass: "text-emerald-700",
+    textClass: "text-emerald-700 dark:text-emerald-400",
   },
 };
 

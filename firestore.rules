@@ -154,7 +154,12 @@ service cloud.firestore {
           'timezone',
           'createdBy',
           'createdAt',
-          'updatedAt'
+          'updatedAt',
+          'adminStatus',
+          'adminNote',
+          'verifiedBy',
+          'verifiedAt',
+          'promotedOutageId'
         ]) &&
         data.condition is string && data.condition in ['outage', 'power_on'] &&
         data.areaName is string && data.areaName.size() >= 2 && data.areaName.size() <= 160 &&
@@ -165,10 +170,16 @@ service cloud.firestore {
         data.coordinateSource is string && data.coordinateSource.size() >= 3 && data.coordinateSource.size() <= 100 &&
         (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
         data.reporterLabel is string && data.reporterLabel.size() >= 2 && data.reporterLabel.size() <= 60 &&
+        !data.reporterLabel.matches('.*@.*') &&
         data.timezone is string && data.timezone == 'Asia/Makassar' &&
         data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
         data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        data.updatedAt is timestamp &&
+        (!('adminStatus' in data) || (data.adminStatus is string && data.adminStatus in ['pending', 'verified', 'rejected'])) &&
+        (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 300)) &&
+        (!('verifiedBy' in data) || (data.verifiedBy is string && data.verifiedBy.size() >= 1 && data.verifiedBy.size() <= 128)) &&
+        (!('verifiedAt' in data) || data.verifiedAt is timestamp) &&
+        (!('promotedOutageId' in data) || isValidId(data.promotedOutageId));
     }
 
     match /outages/{outageId} {
@@ -190,7 +201,31 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         (
-          isAdmin() ||
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'status',
+              'unit',
+              'date',
+              'start_time',
+              'end_time',
+              'timezone',
+              'areas',
+              'areaPins',
+              'reason',
+              'advisory',
+              'schedule_may_change',
+              'schedule_change_note',
+              'source_label',
+              'source_url',
+              'category',
+              'affected_facilities',
+              'restoration_stage',
+              'actual_restored_at',
+              'updatedAt'
+            ])
+          ) ||
           (
             existing().createdBy == request.auth.uid &&
             existing().status != 'completed' &&
@@ -213,7 +248,8 @@ service cloud.firestore {
         isValidCitizenVerification(incoming()) &&
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time &&
+        (isAdmin() || !incoming().keys().hasAny(['adminStatus', 'adminNote', 'verifiedBy', 'verifiedAt', 'promotedOutageId']));
 
       allow update: if isValidId(verificationId) &&
         isVerifiedUser() &&
@@ -222,9 +258,23 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         (
-          isAdmin() ||
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'adminStatus',
+              'adminNote',
+              'verifiedBy',
+              'verifiedAt',
+              'promotedOutageId',
+              'condition',
+              'updatedAt'
+            ]) &&
+            (!('verifiedBy' in incoming()) || incoming().verifiedBy == request.auth.uid) &&
+            (!('verifiedAt' in incoming()) || incoming().verifiedAt == request.time || ('verifiedAt' in existing() && incoming().verifiedAt == existing().verifiedAt))
+          ) ||
           (
             existing().createdBy == request.auth.uid &&
+            (!('adminStatus' in existing()) || existing().adminStatus == 'pending') &&
             incoming().diff(existing()).affectedKeys().hasOnly(['condition', 'note', 'updatedAt'])
           )
         );

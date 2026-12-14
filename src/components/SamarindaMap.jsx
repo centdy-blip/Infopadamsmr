@@ -3,12 +3,13 @@ import L from "leaflet";
 import { motion } from "motion/react";
 import {
   AlertCircle,
-  CheckCircle2,
   CircleDot,
   Clock,
   Compass,
   Crosshair,
   LocateFixed,
+  Maximize2,
+  Minimize2,
   Navigation,
   Radio,
   RefreshCw,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import { SAMARINDA_MAP_CENTER, STATUS_CONFIG } from "../data/outages.js";
 import { getAreaMarkerCoordinate } from "../services/geocodingService.js";
+import { getReadableFirestoreError } from "../services/outageService.js";
 import { formatVerificationRelativeTime } from "../services/verificationService.js";
 import {
   formatCompactDuration,
@@ -439,9 +441,15 @@ function buildVerificationPopupHtml(verification, nowDate) {
         )}`
       : "https://www.google.com/maps/search/?api=1&query=Samarinda";
 
+  const isAdminVerified = verification.adminStatus === "verified";
+  const modLine = isAdminVerified
+    ? `<div style="display:inline-block;margin-bottom:4px;font-size:10.5px;font-weight:700;color:#006B80;">&#10003; Terverifikasi Admin</div>`
+    : `<div style="font-size:10.5px;font-weight:600;color:#64748b;margin-bottom:3px;">Menunggu tinjauan admin</div>`;
+
   return `
     <div style="font-family:inherit;min-width:225px;max-width:275px;line-height:1.45;">
       <div style="font-size:10px;font-weight:700;letter-spacing:0.03em;text-transform:uppercase;color:#007A91;margin-bottom:2px;">Layer Verifikasi Warga</div>
+      ${modLine}
       <div style="font-size:12px;font-weight:700;color:${statusColor};margin-bottom:4px;">${escapeHtml(statusText)}</div>
       <div style="font-size:14px;font-weight:700;color:#0f172a;margin-bottom:6px;">${escapeHtml(verification.areaName)}</div>
       ${
@@ -459,6 +467,11 @@ function buildVerificationPopupHtml(verification, nowDate) {
       ${
         verification.note
           ? `<div style="margin-top:6px;padding:6px 8px;border-radius:8px;background:#F8FAFC;border:1px solid #E2E8F0;font-size:11.5px;color:#1e293b;">“${escapeHtml(verification.note)}”</div>`
+          : ""
+      }
+      ${
+        verification.adminNote
+          ? `<div style="margin-top:6px;padding:6px 8px;border-radius:8px;background:#ECFEFF;border:1px solid #A5F3FC;font-size:11px;color:#164E63;"><strong>Catatan Admin:</strong> ${escapeHtml(verification.adminNote)}</div>`
           : ""
       }
       <div style="margin-top:8px;">
@@ -607,6 +620,8 @@ export default function SamarindaMap({
   isAdmin = false,
   onToggleVerificationCondition,
   onDeleteVerification,
+  isExpanded = false,
+  onToggleExpand,
 }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
@@ -648,13 +663,21 @@ export default function SamarindaMap({
   const [geoLoading, setGeoLoading] = useState(false);
   const [geoError, setGeoError] = useState("");
   const [mutatingVerificationId, setMutatingVerificationId] = useState(null);
+  const [verifActionError, setVerifActionError] = useState("");
+
+  const visibleVerifications = useMemo(
+    () => (verifications || []).filter((v) => v && v.adminStatus !== "rejected"),
+    [verifications]
+  );
 
   const verificationStats = useMemo(() => {
     let outageCount = 0;
     let powerOnCount = 0;
+    let verifiedCount = 0;
     const byArea = new Map();
 
-    for (const v of verifications) {
+    for (const v of visibleVerifications) {
+      if (v.adminStatus === "verified") verifiedCount += 1;
       if (v.condition === "power_on") {
         powerOnCount += 1;
       } else {
@@ -686,12 +709,13 @@ export default function SamarindaMap({
       .slice(0, 4);
 
     return {
-      total: verifications.length,
+      total: visibleVerifications.length,
       outageCount,
       powerOnCount,
+      verifiedCount,
       groupedAreas,
     };
-  }, [verifications]);
+  }, [visibleVerifications]);
 
   const resolvedOutagePins = useMemo(() => {
     return outages
@@ -715,11 +739,6 @@ export default function SamarindaMap({
         return { outage, pins };
       });
   }, [outages]);
-
-  const completedOutagesCount = useMemo(
-    () => outages.filter((outage) => outage.status === "completed").length,
-    [outages]
-  );
 
   const pinCountsByStatus = useMemo(() => {
     const counts = { scheduled: 0, citizen_report: 0 };
@@ -1099,6 +1118,24 @@ export default function SamarindaMap({
     }
   }, [retryCounter, mapError]);
 
+  // Pastikan kanvas peta reflow mulus saat lebar/tinggi berubah (mode perluas / ringkas)
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || mapError) return undefined;
+
+    const rafId = window.requestAnimationFrame(() => {
+      ensureUsableMapSize(map);
+    });
+    const timerId = window.setTimeout(() => {
+      ensureUsableMapSize(map);
+    }, 240);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+    };
+  }, [isExpanded, mapError]);
+
   // Sesuaikan batas pandangan peta hanya saat daftar pin atau filter berubah (bukan saat zoomend)
   useEffect(() => {
     const map = mapInstanceRef.current;
@@ -1149,6 +1186,7 @@ export default function SamarindaMap({
     for (const item of clusterItems) {
       if (item.type === "cluster") {
         const clusterTiming = summarizeClusterTiming(item.pins, nowSnapshot);
+        const clusterIconSig = `${clusterTiming.borderColor}|${clusterTiming.compactTag}|${clusterTiming.tooltipNote}|${showTagSnapshot}`;
         const clusterMarker = L.marker([item.lat, item.lng], {
           icon: createClusterIcon(item.count, clusterTiming, showTagSnapshot),
           title: `${item.count} lokasi (${clusterTiming.tooltipNote}) — klik untuk perbesar`,
@@ -1161,6 +1199,7 @@ export default function SamarindaMap({
         clusterEntriesRef.current.push({
           marker: clusterMarker,
           pins: item.pins,
+          iconSig: clusterIconSig,
         });
         continue;
       }
@@ -1174,6 +1213,8 @@ export default function SamarindaMap({
         pin.status,
         nowSnapshot
       );
+      const pinIconSig = `${pin.status}|${isFocused}|${pin.isInitialCenterMarker}|${timing.phase}|${timing.compactTag}|${Math.round(timing.remainingRatio * 20)}|${showTagSnapshot}`;
+      const pinPopupSig = `${timing.phase}|${timing.compactTag}|${timing.detailText}`;
 
       const marker = L.marker([pin.lat, pin.lng], {
         icon: createPinIcon(
@@ -1189,7 +1230,12 @@ export default function SamarindaMap({
 
       marker.bindPopup(buildPinPopupHtml(pin, timing));
       marker.addTo(layer);
-      markerByKeyRef.current.set(pin.key, { marker, pin });
+      markerByKeyRef.current.set(pin.key, {
+        marker,
+        pin,
+        iconSig: pinIconSig,
+        popupSig: pinPopupSig,
+      });
       if (isFocused) {
         highlightedKeyRef.current = pin.key;
       }
@@ -1251,13 +1297,13 @@ export default function SamarindaMap({
 
     const shouldShowLayer =
       showVerificationLayer || mapFilter === "verifications_only";
-    if (!shouldShowLayer || verifications.length === 0) return;
+    if (!shouldShowLayer || visibleVerifications.length === 0) return;
 
     const nowSnapshot = currentNowRef.current;
     const showTagSnapshot = showDurationTagRef.current;
     const coordSeen = new Map();
 
-    for (const v of verifications) {
+    for (const v of visibleVerifications) {
       const lat = Number(v.lat);
       const lng = Number(v.lng);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
@@ -1271,6 +1317,12 @@ export default function SamarindaMap({
       const displayLng = lng + Math.cos(angle) * offset;
 
       const isFocused = focusedVerificationId === v.id;
+      const relTime = formatVerificationRelativeTime(
+        v.updatedAtIso || v.createdAtIso,
+        nowSnapshot
+      );
+      const verifIconSig = `${v.condition}|${v.adminStatus || ""}|${isFocused}|${showTagSnapshot}|${relTime}`;
+      const verifPopupSig = `${v.condition}|${v.adminStatus || ""}|${v.adminNote || ""}|${relTime}`;
       const marker = L.marker([displayLat, displayLng], {
         icon: createVerificationPinIcon(
           v,
@@ -1291,17 +1343,19 @@ export default function SamarindaMap({
         verification: v,
         lat: displayLat,
         lng: displayLng,
+        iconSig: verifIconSig,
+        popupSig: verifPopupSig,
       });
     }
   }, [
-    verifications,
+    visibleVerifications,
     showVerificationLayer,
     mapFilter,
     mapError,
     focusedVerificationId,
   ]);
 
-  // Perbarui elemen visual sisa durasi, layer verifikasi warga, dan isi popup secara dinamis saat waktu berjalan
+  // Perbarui elemen visual sisa durasi, layer verifikasi warga, dan isi popup secara selektif hanya saat nilainya berubah
   useEffect(() => {
     if (mapError) return;
 
@@ -1315,20 +1369,29 @@ export default function SamarindaMap({
         pin.status,
         currentNow
       );
+      const nextIconSig = `${pin.status}|${isFocused}|${pin.isInitialCenterMarker}|${timing.phase}|${timing.compactTag}|${Math.round(timing.remainingRatio * 20)}|${showDurationTag}`;
+      const nextPopupSig = `${timing.phase}|${timing.compactTag}|${timing.detailText}`;
 
-      marker.setIcon(
-        createPinIcon(
-          pin.status,
-          isFocused,
-          pin.isInitialCenterMarker,
-          timing,
-          showDurationTag
-        )
-      );
-      marker.setZIndexOffset(
-        isFocused ? 350 : timing.phase === "active" ? 200 : 0
-      );
-      marker.setPopupContent(buildPinPopupHtml(pin, timing));
+      if (entry.iconSig !== nextIconSig) {
+        marker.setIcon(
+          createPinIcon(
+            pin.status,
+            isFocused,
+            pin.isInitialCenterMarker,
+            timing,
+            showDurationTag
+          )
+        );
+        marker.setZIndexOffset(
+          isFocused ? 350 : timing.phase === "active" ? 200 : 0
+        );
+        entry.iconSig = nextIconSig;
+      }
+
+      if (entry.popupSig !== nextPopupSig) {
+        marker.setPopupContent(buildPinPopupHtml(pin, timing));
+        entry.popupSig = nextPopupSig;
+      }
     }
 
     for (const clusterEntry of clusterEntriesRef.current) {
@@ -1336,28 +1399,45 @@ export default function SamarindaMap({
         clusterEntry.pins,
         currentNow
       );
-      clusterEntry.marker.setIcon(
-        createClusterIcon(
-          clusterEntry.pins.length,
-          clusterTiming,
-          showDurationTag
-        )
-      );
+      const nextClusterSig = `${clusterTiming.borderColor}|${clusterTiming.compactTag}|${clusterTiming.tooltipNote}|${showDurationTag}`;
+      if (clusterEntry.iconSig !== nextClusterSig) {
+        clusterEntry.marker.setIcon(
+          createClusterIcon(
+            clusterEntry.pins.length,
+            clusterTiming,
+            showDurationTag
+          )
+        );
+        clusterEntry.iconSig = nextClusterSig;
+      }
     }
 
     for (const vEntry of verificationMarkerByIdRef.current.values()) {
       const isFocused = focusedVerificationId === vEntry.verification.id;
-      vEntry.marker.setIcon(
-        createVerificationPinIcon(
-          vEntry.verification,
-          isFocused,
-          showDurationTag,
-          currentNow
-        )
+      const relTime = formatVerificationRelativeTime(
+        vEntry.verification.updatedAtIso || vEntry.verification.createdAtIso,
+        currentNow
       );
-      vEntry.marker.setPopupContent(
-        buildVerificationPopupHtml(vEntry.verification, currentNow)
-      );
+      const nextVerifIconSig = `${vEntry.verification.condition}|${vEntry.verification.adminStatus || ""}|${isFocused}|${showDurationTag}|${relTime}`;
+      const nextVerifPopupSig = `${vEntry.verification.condition}|${vEntry.verification.adminStatus || ""}|${vEntry.verification.adminNote || ""}|${relTime}`;
+
+      if (vEntry.iconSig !== nextVerifIconSig) {
+        vEntry.marker.setIcon(
+          createVerificationPinIcon(
+            vEntry.verification,
+            isFocused,
+            showDurationTag,
+            currentNow
+          )
+        );
+        vEntry.iconSig = nextVerifIconSig;
+      }
+      if (vEntry.popupSig !== nextVerifPopupSig) {
+        vEntry.marker.setPopupContent(
+          buildVerificationPopupHtml(vEntry.verification, currentNow)
+        );
+        vEntry.popupSig = nextVerifPopupSig;
+      }
     }
   }, [
     currentNow,
@@ -1410,7 +1490,7 @@ export default function SamarindaMap({
 
     setShowVerificationLayer(true);
     const entry = verificationMarkerByIdRef.current.get(focusedVerificationId);
-    const fallbackItem = verifications.find((v) => v.id === focusedVerificationId);
+    const fallbackItem = visibleVerifications.find((v) => v.id === focusedVerificationId);
     const targetLat = entry ? entry.lat : Number(fallbackItem?.lat);
     const targetLng = entry ? entry.lng : Number(fallbackItem?.lng);
     if (!isValidCoord(targetLat, targetLng)) return undefined;
@@ -1439,7 +1519,7 @@ export default function SamarindaMap({
 
     const popupTimer = window.setTimeout(openVerificationPopup, 380);
     return () => window.clearTimeout(popupTimer);
-  }, [focusedVerificationId, verifications, showVerificationLayer, mapError]);
+  }, [focusedVerificationId, visibleVerifications, showVerificationLayer, mapError]);
 
   // Gambar marker posisi pengguna saat Lokasi Saya aktif
   useEffect(() => {
@@ -1580,32 +1660,28 @@ export default function SamarindaMap({
 
   return (
     <motion.section
-      id="peta-samarinda"
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
       aria-label="Peta Esri sebaran lokasi terdampak di Samarinda"
-      className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs sm:p-5"
+      className="civic-card rounded-3xl border border-[var(--pls-border)] bg-[var(--pls-surface)] p-4 transition-colors sm:p-5"
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-2.5">
         <div className="flex items-start gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#007A91] to-[#00A4BF] text-white">
-            <Compass className="h-4 w-4" aria-hidden="true" />
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#006B80] to-[#008EA8] text-white shadow-xs">
+            <Compass className="h-4.5 w-4.5" aria-hidden="true" />
           </div>
           <div>
-            <h2 className="text-sm font-bold text-slate-900 sm:text-base">
-              Peta Sebaran Wilayah Samarinda
+            <h2 className="text-sm font-bold text-[var(--pls-text)] sm:text-base">
+              Peta Satelit Wilayah Samarinda
             </h2>
-            <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-              <span className="font-mono font-semibold text-slate-900 tabular-nums">
+            <p className="mt-0.5 text-xs leading-relaxed text-[var(--pls-text-muted)]">
+              <span className="font-mono font-semibold text-[var(--pls-text)] tabular-nums">
                 {allPins.length}
               </span>{" "}
               penanda aktif
               {initialMarkerCount > 0
-                ? ` (${allPins.length - initialMarkerCount} lokasi · ${initialMarkerCount} pusat kota)`
-                : ""}
-              {completedOutagesCount > 0
-                ? ` · ${completedOutagesCount} selesai disembunyikan`
+                ? ` · ${allPins.length - initialMarkerCount} lokasi · ${initialMarkerCount} pusat kota`
                 : ""}
             </p>
           </div>
@@ -1615,10 +1691,10 @@ export default function SamarindaMap({
           <button
             type="button"
             onClick={() => onOpenVerificationModal(null)}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#006B80] to-[#008EA8] px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-white shadow-xs transition-all hover:from-[#005B6E] hover:to-[#007A91]"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#006B80] to-[#008EA8] px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap text-white shadow-xs transition-all hover:from-[#005B6E] hover:to-[#007A91]"
           >
             <Radio className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Lapor Kondisi Area</span>
+            <span>Lapor Kondisi</span>
           </button>
         )}
       </div>
@@ -1626,14 +1702,14 @@ export default function SamarindaMap({
       {geoError && (
         <div
           role="alert"
-          className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900"
+          className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-red-200/80 bg-red-50 px-3 py-2 text-xs text-red-900 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-200"
         >
           <span>{geoError}</span>
           <button
             type="button"
             onClick={() => setGeoError("")}
             aria-label="Tutup pesan lokasi"
-            className="shrink-0 text-red-700 hover:text-red-950"
+            className="flex min-h-[32px] min-w-[32px] shrink-0 items-center justify-center text-red-700 hover:text-red-950 dark:text-red-300 dark:hover:text-red-100"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -1641,9 +1717,9 @@ export default function SamarindaMap({
       )}
 
       {userLocation && nearestPinInfo && (
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-200 bg-cyan-50/80 px-3 py-2 text-xs text-cyan-950">
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-200/80 bg-cyan-50/90 px-3 py-2 text-xs text-cyan-950 dark:border-cyan-800/60 dark:bg-cyan-950/50 dark:text-cyan-100">
           <div className="flex min-w-0 items-center gap-2">
-            <Navigation className="h-3.5 w-3.5 shrink-0 text-[#007A91]" aria-hidden="true" />
+            <Navigation className="h-3.5 w-3.5 shrink-0 text-[var(--pls-brand)]" aria-hidden="true" />
             <span className="truncate">
               Terdekat:{" "}
               <strong className="font-semibold">{nearestPinInfo.pin.name}</strong>{" "}
@@ -1656,7 +1732,7 @@ export default function SamarindaMap({
             <button
               type="button"
               onClick={handleFocusNearestPin}
-              className="rounded-lg bg-[#007A91] px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-[#005B6E]"
+              className="min-h-[34px] rounded-lg bg-[#007A91] px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-[#005B6E]"
             >
               Sorot Terdekat
             </button>
@@ -1664,7 +1740,7 @@ export default function SamarindaMap({
               type="button"
               onClick={() => setUserLocation(null)}
               aria-label="Hapus penanda lokasi saya"
-              className="rounded-lg p-1 text-cyan-800 hover:bg-cyan-100"
+              className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg text-cyan-800 hover:bg-cyan-100 dark:text-cyan-300 dark:hover:bg-cyan-900/50"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -1672,17 +1748,17 @@ export default function SamarindaMap({
         </div>
       )}
 
-      {/* Filter cepat pin & layer verifikasi warga di atas kanvas peta */}
+      {/* Filter cepat pin & layer verifikasi warga */}
       <div className="mt-3 space-y-2">
         <div
           role="tablist"
           aria-label="Filter jenis penanda peta"
-          className="grid grid-cols-3 gap-1 rounded-xl border border-slate-200/80 bg-slate-100/80 p-1"
+          className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--pls-border)] bg-[var(--pls-surface-muted)] p-1"
         >
           {[
             { id: "all", label: "Semua Pin" },
             { id: "scheduled", label: "Jadwal PLN" },
-            { id: "verifications_only", label: "Verifikasi Warga" },
+            { id: "verifications_only", label: "Laporan Warga" },
           ].map((item) => (
             <button
               key={item.id}
@@ -1695,10 +1771,10 @@ export default function SamarindaMap({
                   setShowVerificationLayer(true);
                 }
               }}
-              className={`min-h-[34px] rounded-lg px-2 py-1 text-xs font-semibold whitespace-nowrap transition-colors ${
+              className={`min-h-[38px] rounded-lg px-2 py-1 text-xs font-semibold whitespace-nowrap transition-colors ${
                 mapFilter === item.id
-                  ? "bg-white text-[#005B6E] shadow-xs ring-1 ring-slate-200/70"
-                  : "text-slate-600 hover:text-slate-900"
+                  ? "bg-[var(--pls-surface)] text-[var(--pls-brand-strong)] shadow-xs ring-1 ring-[var(--pls-border)] dark:text-[var(--pls-brand)]"
+                  : "text-[var(--pls-text-muted)] hover:text-[var(--pls-text)]"
               }`}
             >
               {item.label}
@@ -1706,20 +1782,20 @@ export default function SamarindaMap({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
           {mapFilter !== "verifications_only" && (
             <button
               type="button"
               aria-pressed={showVerificationLayer}
               onClick={() => setShowVerificationLayer((prev) => !prev)}
               title="Tampilkan atau sembunyikan layer 'verifikasi warga' pada peta"
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
+              className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
                 showVerificationLayer
-                  ? "border-emerald-300 bg-emerald-50 font-semibold text-emerald-950"
-                  : "border-slate-200 bg-white text-slate-600 hover:bg-emerald-50/50"
+                  ? "border-emerald-300 bg-emerald-50 font-semibold text-emerald-950 dark:border-emerald-700/60 dark:bg-emerald-950/55 dark:text-emerald-200"
+                  : "border-[var(--pls-border)] bg-[var(--pls-surface)] text-[var(--pls-text-muted)] hover:bg-[var(--pls-surface-hover)]"
               }`}
             >
-              <Radio className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+              <Radio className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
               <span>Layer Warga ({verificationStats.total})</span>
             </button>
           )}
@@ -1730,13 +1806,13 @@ export default function SamarindaMap({
               aria-pressed={clusterEnabled}
               onClick={() => setClusterEnabled((prev) => !prev)}
               title="Kelompokkan pin yang berdekatan saat peta dilihat dari jauh"
-              className={`min-h-[34px] rounded-xl border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
+              className={`min-h-[38px] shrink-0 rounded-xl border px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
                 clusterEnabled
-                  ? "border-cyan-300 bg-cyan-50 font-semibold text-cyan-950"
-                  : "border-slate-200 bg-white text-slate-600 hover:bg-cyan-50/70"
+                  ? "border-cyan-300 bg-cyan-50 font-semibold text-cyan-950 dark:border-cyan-700/60 dark:bg-cyan-950/55 dark:text-cyan-200"
+                  : "border-[var(--pls-border)] bg-[var(--pls-surface)] text-[var(--pls-text-muted)] hover:bg-[var(--pls-surface-hover)]"
               }`}
             >
-              {clusterEnabled ? "Klaster Aktif" : "Pisah Semua Pin"}
+              {clusterEnabled ? "Klaster Aktif" : "Pisah Semua"}
             </button>
           )}
 
@@ -1746,13 +1822,13 @@ export default function SamarindaMap({
               aria-pressed={showCoverageZones}
               onClick={() => setShowCoverageZones((prev) => !prev)}
               title="Tampilkan atau sembunyikan radius perkiraan dampak (~420m) di sekitar titik gangguan"
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
+              className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
                 showCoverageZones
-                  ? "border-amber-300 bg-amber-50 font-semibold text-amber-950"
-                  : "border-slate-200 bg-white text-slate-600 hover:bg-amber-50/60"
+                  ? "border-amber-300 bg-amber-50 font-semibold text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/55 dark:text-amber-200"
+                  : "border-[var(--pls-border)] bg-[var(--pls-surface)] text-[var(--pls-text-muted)] hover:bg-[var(--pls-surface-hover)]"
               }`}
             >
-              <CircleDot className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+              <CircleDot className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
               <span>Zona Dampak</span>
             </button>
           )}
@@ -1762,40 +1838,40 @@ export default function SamarindaMap({
             aria-pressed={showDurationTag}
             onClick={() => setShowDurationTag((prev) => !prev)}
             title="Tampilkan atau sembunyikan label estimasi sisa durasi & status warga pada penanda peta"
-            className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
+            className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
               showDurationTag
-                ? "border-cyan-300 bg-cyan-50 font-semibold text-cyan-950"
-                : "border-slate-200 bg-white text-slate-600 hover:bg-cyan-50/70"
+                ? "border-cyan-300 bg-cyan-50 font-semibold text-cyan-950 dark:border-cyan-700/60 dark:bg-cyan-950/55 dark:text-cyan-200"
+                : "border-[var(--pls-border)] bg-[var(--pls-surface)] text-[var(--pls-text-muted)] hover:bg-[var(--pls-surface-hover)]"
             }`}
           >
-            <Clock className="h-3.5 w-3.5 text-[#007A91]" aria-hidden="true" />
-            <span>{showDurationTag ? "Label Durasi Aktif" : "Ikon Saja"}</span>
+            <Clock className="h-3.5 w-3.5 text-[var(--pls-brand)]" aria-hidden="true" />
+            <span>{showDurationTag ? "Label Durasi" : "Ikon Saja"}</span>
           </button>
         </div>
       </div>
 
-      {/* Kanvas Peta dengan Kontrol Mengambang */}
-      <div className="relative mt-3 overflow-hidden rounded-2xl border border-cyan-200/80 bg-cyan-50/40">
+      {/* Kanvas Peta Satelit Esri dengan Bingkai Estetik & Kontrol Mengambang */}
+      <div className="relative mt-3.5 overflow-hidden rounded-2xl border border-[var(--pls-border)] bg-slate-950 shadow-[0_14px_32px_-16px_rgba(15,23,42,0.4)]">
         {mapError ? (
           <div
             role="alert"
-            className="flex min-h-[340px] flex-col items-center justify-center p-6 text-center"
+            className="flex min-h-[380px] flex-col items-center justify-center bg-[var(--pls-surface-muted)] p-6 text-center"
           >
             <AlertCircle
-              className="h-8 w-8 text-cyan-700"
+              className="h-8 w-8 text-[var(--pls-brand)]"
               aria-hidden="true"
             />
-            <p className="mt-3 text-sm font-semibold text-slate-900">
+            <p className="mt-3 text-sm font-semibold text-[var(--pls-text)]">
               Peta Esri gagal dimuat
             </p>
-            <p className="mt-1 max-w-xs text-xs leading-relaxed text-slate-600">
+            <p className="mt-1 max-w-xs text-xs leading-relaxed text-[var(--pls-text-muted)]">
               Lapisan peta Esri tidak dapat diakses saat ini. Anda tetap dapat
-              memeriksa seluruh jadwal dan daftar lokasi di daftar sebelah.
+              memeriksa seluruh jadwal dan daftar lokasi di tab Jadwal.
             </p>
             <button
               type="button"
               onClick={handleRetryMap}
-              className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-cyan-200 bg-white px-4 py-2 text-xs font-semibold text-cyan-900 transition-colors hover:bg-cyan-50"
+              className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--pls-border)] bg-[var(--pls-surface)] px-4 py-2 text-xs font-semibold text-[var(--pls-text)] transition-colors hover:bg-[var(--pls-surface-hover)]"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Muat ulang peta</span>
@@ -1805,25 +1881,51 @@ export default function SamarindaMap({
           <>
             <div
               ref={mapContainerRef}
-              className="h-[360px] w-full sm:h-[420px] lg:h-[480px]"
+              className={`w-full transition-[height] duration-200 ${
+                isExpanded
+                  ? "h-[56vh] min-h-[380px] max-h-[540px] sm:h-[480px] lg:h-[600px] xl:h-[640px]"
+                  : "h-[56vh] min-h-[380px] max-h-[520px] sm:h-[460px] lg:h-[530px]"
+              }`}
               aria-label="Peta satelit Esri interaktif wilayah terdampak Samarinda"
             />
 
-            {/* Kontrol Lokasi Saya & Pusatkan mengambang di kanan bawah */}
-            <div className="absolute right-2.5 bottom-6 z-[400] flex items-center gap-1.5">
+            {/* Vignette tepi halus agar citra satelit berpadu mulus ke bingkai kartu */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-[390] rounded-2xl ring-1 ring-inset ring-white/15 shadow-[inset_0_0_26px_rgba(2,6,23,0.28)]"
+            />
+
+            {/* Penunjuk skala & jumlah titik mengambang di kanan atas */}
+            <div className="pointer-events-none absolute top-2.5 right-2.5 z-[400] hidden items-center gap-2 rounded-xl border border-white/15 bg-slate-950/75 px-3 py-1.5 text-[11px] font-medium text-slate-100 shadow-lg backdrop-blur-md sm:inline-flex">
+              <span className="font-mono tabular-nums text-cyan-300">
+                {allPins.length} titik
+              </span>
+              <span className="text-white/35">·</span>
+              <span className="font-mono tabular-nums text-slate-300">
+                Zoom {mapZoom}x
+              </span>
+            </div>
+
+            {/* Kontrol Lokasi Saya, Pusatkan & Perluas mengambang di kanan bawah */}
+            <div className="absolute right-2.5 bottom-7 z-[400] flex flex-wrap items-center justify-end gap-1.5">
               <button
                 type="button"
                 onClick={handleLocateUser}
                 disabled={geoLoading}
                 aria-pressed={Boolean(userLocation)}
                 title="Tampilkan posisi GPS Anda di peta Samarinda"
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold whitespace-nowrap shadow-md backdrop-blur-md transition-colors ${
+                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold whitespace-nowrap shadow-lg backdrop-blur-md transition-colors ${
                   userLocation
-                    ? "border-[#007A91] bg-[#007A91] text-white"
-                    : "border-slate-200/90 bg-white/95 text-slate-900 hover:bg-cyan-50"
+                    ? "border-cyan-300/60 bg-[#007A91]/95 text-white"
+                    : "border-white/20 bg-slate-950/80 text-white hover:bg-slate-900/95"
                 } disabled:opacity-60`}
               >
-                <LocateFixed className="h-3.5 w-3.5" aria-hidden="true" />
+                <LocateFixed
+                  className={`h-3.5 w-3.5 ${
+                    userLocation ? "text-white" : "text-cyan-300"
+                  }`}
+                  aria-hidden="true"
+                />
                 <span>{geoLoading ? "Mencari..." : "Lokasi Saya"}</span>
               </button>
 
@@ -1831,37 +1933,50 @@ export default function SamarindaMap({
                 type="button"
                 onClick={handleResetBounds}
                 title="Sesuaikan tampilan peta ke semua pin"
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white/95 px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-900 shadow-md backdrop-blur-md transition-colors hover:bg-cyan-50"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/20 bg-slate-950/80 px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-white shadow-lg backdrop-blur-md transition-colors hover:bg-slate-900/95"
               >
-                <Crosshair className="h-3.5 w-3.5 text-[#007A91]" aria-hidden="true" />
+                <Crosshair className="h-3.5 w-3.5 text-cyan-300" aria-hidden="true" />
                 <span>Pusatkan</span>
               </button>
+
+              {onToggleExpand && (
+                <button
+                  type="button"
+                  onClick={onToggleExpand}
+                  aria-pressed={isExpanded}
+                  title={
+                    isExpanded
+                      ? "Kembalikan ukuran peta ke tampilan sejajar"
+                      : "Perluas tampilan peta satelit"
+                  }
+                  className="hidden min-h-[40px] items-center gap-1.5 rounded-xl border border-white/20 bg-slate-950/80 px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-white shadow-lg backdrop-blur-md transition-colors hover:bg-slate-900/95 lg:inline-flex"
+                >
+                  {isExpanded ? (
+                    <>
+                      <Minimize2 className="h-3.5 w-3.5 text-cyan-300" aria-hidden="true" />
+                      <span>Ringkas</span>
+                    </>
+                  ) : (
+                    <>
+                      <Maximize2 className="h-3.5 w-3.5 text-cyan-300" aria-hidden="true" />
+                      <span>Perluas</span>
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           </>
         )}
       </div>
 
-      {allPins.length === 0 && completedOutagesCount > 0 && !mapError && (
-        <div className="mt-2.5 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/75 px-3 py-2 text-xs text-emerald-950">
-          <CheckCircle2
-            className="h-4 w-4 shrink-0 text-emerald-600"
-            aria-hidden="true"
-          />
-          <span>
-            Semua jadwal pada filter ini berstatus selesai. Penanda di peta
-            dihilangkan sementara riwayat tetap tersimpan di database.
-          </span>
-        </div>
-      )}
-
       {/* Ringkasan & daftar terbaru Layer Verifikasi Warga */}
-      <div className="mt-3.5 border-t border-slate-100 pt-3">
+      <div className="mt-3.5 border-t border-[var(--pls-divider)] pt-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs">
-            <span className="font-bold text-slate-900">
+            <span className="font-bold text-[var(--pls-text)]">
               Layer Verifikasi Warga
             </span>
-            <span className="ml-2 font-mono text-[11px] text-slate-600 tabular-nums">
+            <span className="ml-2 font-mono text-[11px] text-[var(--pls-text-muted)] tabular-nums">
               {verificationStats.outageCount} padam · {verificationStats.powerOnCount} menyala
             </span>
           </div>
@@ -1869,7 +1984,7 @@ export default function SamarindaMap({
             <button
               type="button"
               onClick={() => onOpenVerificationModal(null)}
-              className="text-xs font-semibold text-[#007A91] underline decoration-cyan-300 underline-offset-2 hover:text-cyan-950"
+              className="min-h-[36px] text-xs font-semibold text-[var(--pls-brand)] underline decoration-cyan-300 underline-offset-2 hover:text-[var(--pls-brand-strong)]"
             >
               + Tambah Konfirmasi
             </button>
@@ -1877,11 +1992,11 @@ export default function SamarindaMap({
         </div>
 
         {verificationStats.groupedAreas.length > 0 && (
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
-            <span className="font-semibold text-slate-700">Konsensus area:</span>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--pls-text-muted)]">
+            <span className="font-semibold text-[var(--pls-text)]">Konsensus area:</span>
             {verificationStats.groupedAreas.map((grp) => (
               <span key={grp.name} className="font-mono tabular-nums">
-                <strong className="font-sans font-semibold text-slate-800">
+                <strong className="font-sans font-semibold text-[var(--pls-text)]">
                   {grp.name}
                 </strong>{" "}
                 ({grp.outageCount} padam · {grp.powerOnCount} menyala)
@@ -1890,24 +2005,38 @@ export default function SamarindaMap({
           </div>
         )}
 
-        {verifications.length === 0 ? (
-          <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
+        {verifActionError && (
+          <div
+            role="alert"
+            className="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-900 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-200"
+          >
+            {verifActionError}
+          </div>
+        )}
+
+        {visibleVerifications.length === 0 ? (
+          <p className="mt-1.5 text-xs leading-relaxed text-[var(--pls-text-subtle)]">
             Belum ada laporan verifikasi warga. Bantu warga lain dengan
             mengonfirmasi apakah listrik di area Anda benar-benar padam atau
             masih menyala.
           </p>
         ) : (
-          <ul className="mt-2 divide-y divide-slate-200/75 rounded-xl border border-slate-200/85 bg-slate-50/50">
-            {verifications.slice(0, 4).map((v) => {
+          <ul className="mt-2 divide-y divide-[var(--pls-divider)] border-t border-[var(--pls-divider)]">
+            {visibleVerifications.slice(0, 4).map((v) => {
               const isOutage = v.condition === "outage";
-              const canMutate = Boolean(
+              const isLockedByAdmin =
+                v.adminStatus === "verified" || v.adminStatus === "rejected";
+              const canToggle = Boolean(
+                isAdmin || (currentUserUid && v.createdBy === currentUserUid && !isLockedByAdmin)
+              );
+              const canDelete = Boolean(
                 isAdmin || (currentUserUid && v.createdBy === currentUserUid)
               );
               const busy = mutatingVerificationId === v.id;
               return (
                 <li
                   key={v.id}
-                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
                 >
                   <button
                     type="button"
@@ -1935,69 +2064,96 @@ export default function SamarindaMap({
                         }
                       }
                     }}
-                    className="flex min-h-[34px] min-w-0 flex-1 items-center gap-2 text-left hover:text-[#007A91]"
+                    className="flex min-h-[40px] min-w-0 flex-1 items-center gap-2 text-left hover:text-[var(--pls-brand)]"
                   >
                     {isOutage ? (
                       <ZapOff
-                        className="h-3.5 w-3.5 shrink-0 text-red-600"
+                        className="h-3.5 w-3.5 shrink-0 text-red-600 dark:text-red-400"
                         aria-hidden="true"
                       />
                     ) : (
                       <Zap
-                        className="h-3.5 w-3.5 shrink-0 text-emerald-600"
+                        className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
                         aria-hidden="true"
                       />
                     )}
-                    <span className="truncate font-semibold text-slate-900">
+                    <span className="truncate font-semibold text-[var(--pls-text)]">
                       {v.areaName}
                     </span>
                     <span
                       className={`shrink-0 text-[11px] font-semibold ${
-                        isOutage ? "text-red-700" : "text-emerald-700"
+                        isOutage
+                          ? "text-red-700 dark:text-red-300"
+                          : "text-emerald-700 dark:text-emerald-300"
                       }`}
                     >
                       {isOutage ? "Padam" : "Menyala"}
                     </span>
-                    <span className="shrink-0 font-mono text-[11px] text-slate-500 tabular-nums">
+                    {v.adminStatus === "verified" && (
+                      <span className="shrink-0 text-[11px] font-semibold text-[var(--pls-brand)]">
+                        · Terverifikasi
+                      </span>
+                    )}
+                    <span className="shrink-0 font-mono text-[11px] text-[var(--pls-text-subtle)] tabular-nums">
                       · {formatVerificationRelativeTime(v.updatedAtIso || v.createdAtIso, currentNow)}
                     </span>
                   </button>
 
-                  {canMutate && (
+                  {(canToggle || canDelete) && (
                     <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={async () => {
-                          if (!onToggleVerificationCondition) return;
-                          setMutatingVerificationId(v.id);
-                          try {
-                            await onToggleVerificationCondition(v);
-                          } finally {
-                            setMutatingVerificationId(null);
-                          }
-                        }}
-                        className="min-h-[30px] rounded-md border border-cyan-200 bg-cyan-50/70 px-2 py-0.5 text-[11px] font-semibold text-cyan-900 hover:bg-cyan-100 disabled:opacity-50"
-                      >
-                        {isOutage ? "Pulih" : "Padam"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        aria-label={`Hapus verifikasi ${v.areaName}`}
-                        onClick={async () => {
-                          if (!onDeleteVerification) return;
-                          setMutatingVerificationId(v.id);
-                          try {
-                            await onDeleteVerification(v.id);
-                          } finally {
-                            setMutatingVerificationId(null);
-                          }
-                        }}
-                        className="flex min-h-[30px] min-w-[30px] items-center justify-center rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 disabled:opacity-50"
-                      >
-                        <Trash2 className="h-3 w-3" aria-hidden="true" />
-                      </button>
+                      {canToggle && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            if (!onToggleVerificationCondition) return;
+                            setMutatingVerificationId(v.id);
+                            setVerifActionError("");
+                            try {
+                              await onToggleVerificationCondition(v);
+                            } catch (error) {
+                              setVerifActionError(
+                                getReadableFirestoreError(
+                                  error,
+                                  "Gagal memperbarui status laporan warga."
+                                )
+                              );
+                            } finally {
+                              setMutatingVerificationId(null);
+                            }
+                          }}
+                          className="min-h-[34px] rounded-lg border border-cyan-200 bg-cyan-50/70 px-2.5 py-1 text-[11px] font-semibold text-cyan-900 hover:bg-cyan-100 disabled:opacity-50 dark:border-cyan-800/60 dark:bg-cyan-950/50 dark:text-cyan-200 dark:hover:bg-cyan-900/60"
+                        >
+                          {isOutage ? "Pulih" : "Padam"}
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          aria-label={`Hapus verifikasi ${v.areaName}`}
+                          onClick={async () => {
+                            if (!onDeleteVerification) return;
+                            setMutatingVerificationId(v.id);
+                            setVerifActionError("");
+                            try {
+                              await onDeleteVerification(v.id);
+                            } catch (error) {
+                              setVerifActionError(
+                                getReadableFirestoreError(
+                                  error,
+                                  "Gagal menghapus laporan warga."
+                                )
+                              );
+                            } finally {
+                              setMutatingVerificationId(null);
+                            }
+                          }}
+                          className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg border border-red-200 bg-[var(--pls-surface)] text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-red-800/60 dark:text-red-400 dark:hover:bg-red-950/50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
                     </div>
                   )}
                 </li>
@@ -2008,30 +2164,21 @@ export default function SamarindaMap({
       </div>
 
       {/* Legenda ringkas */}
-      <div className="mt-3 space-y-2 border-t border-slate-100 pt-3 text-xs text-slate-600">
+      <div className="mt-3 space-y-2 border-t border-[var(--pls-divider)] pt-3 text-xs text-[var(--pls-text-muted)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5">
             <PlnPadamIcon className="h-4 w-4 shrink-0" />
             <span>
               Aktif:{" "}
-              <strong className="font-mono text-slate-900 tabular-nums">
+              <strong className="font-mono text-[var(--pls-text)] tabular-nums">
                 {(pinCountsByStatus.scheduled ?? 0) +
                   (pinCountsByStatus.citizen_report ?? 0)}{" "}
                 pin
               </strong>
             </span>
           </span>
-          <span className="inline-flex items-center gap-1.5">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
-            <span>
-              Selesai (tanpa pin):{" "}
-              <strong className="font-mono text-slate-900 tabular-nums">
-                {completedOutagesCount} jadwal
-              </strong>
-            </span>
-          </span>
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--pls-text-subtle)]">
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#DC2626]" aria-hidden="true" />
             <span>Cincin merah: sisa durasi berjalan</span>

@@ -3,6 +3,8 @@
  * Memudahkan pengelola menempelkan pengumuman langsung di aplikasi.
  */
 
+import { getWitaTodayIso } from "./dateFormatter.js";
+
 const MONTH_NAME_MAP = {
   januari: "01",
   jan: "01",
@@ -34,9 +36,12 @@ function normalizeTimeToken(token) {
   if (!token) return "";
   const match = token.trim().match(/^(\d{1,2})[.:](\d{2})$/);
   if (!match) return "";
-  const hour = match[1].padStart(2, "0");
-  const minute = match[2];
-  return `${hour}:${minute}`;
+  const hh = Number(match[1]);
+  const mm = Number(match[2]);
+  if (hh < 0 || hh > 24 || mm < 0 || mm > 59 || (hh === 24 && mm > 0)) {
+    return "";
+  }
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
 }
 
 function parseIndonesianDateText(rawDate) {
@@ -163,7 +168,7 @@ export function parseAnnouncementText(rawText) {
     title,
     status: "scheduled",
     unit: unit.slice(0, 140),
-    date: parsedDate || "2026-11-17",
+    date: parsedDate || getWitaTodayIso(),
     start_time: startTime || "09:00",
     end_time: endTime || "13:00",
     areas,

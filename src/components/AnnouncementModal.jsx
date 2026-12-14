@@ -16,10 +16,15 @@ import {
   X,
 } from "lucide-react";
 import { parseAnnouncementText } from "../utils/announcementParser.js";
+import { getWitaTodayIso } from "../utils/dateFormatter.js";
 import { exportOutagesToCsv } from "../utils/outageExport.js";
 import { sanitizeHttpUrl } from "../utils/urlSanitizer.js";
 import { resolveAreaPins } from "../services/geocodingService.js";
-import { createOutage, updateOutage } from "../services/outageService.js";
+import {
+  createOutage,
+  getReadableFirestoreError,
+  updateOutage,
+} from "../services/outageService.js";
 
 const SAMPLE_PASTE_PLACEHOLDER = `Contoh format pengumuman yang dapat ditempel:
 
@@ -100,6 +105,7 @@ export default function AnnouncementModal({
   onCompleteExpired,
   isCompletingExpired = false,
   allOutages = [],
+  onOutageSaved,
 }) {
   const imageInputRef = useRef(null);
   const [rawText, setRawText] = useState("");
@@ -113,7 +119,7 @@ export default function AnnouncementModal({
   const [restorationStage, setRestorationStage] = useState("outage");
   const [actualRestoredAt, setActualRestoredAt] = useState("");
   const [unit, setUnit] = useState(DEFAULT_UNIT);
-  const [date, setDate] = useState("2026-11-17");
+  const [date, setDate] = useState(() => getWitaTodayIso());
   const [startTime, setStartTime] = useState("09:00");
   const [endTime, setEndTime] = useState("13:00");
   const [areasText, setAreasText] = useState("");
@@ -145,7 +151,7 @@ export default function AnnouncementModal({
       const rawRestored = editingOutage.actual_restored_at || "";
       setActualRestoredAt(/^\d{2}:\d{2}$/.test(rawRestored) ? rawRestored : "");
       setUnit(editingOutage.unit || DEFAULT_UNIT);
-      setDate(editingOutage.date || "2026-11-17");
+      setDate(editingOutage.date || getWitaTodayIso());
       setStartTime(editingOutage.start_time || "09:00");
       setEndTime(editingOutage.end_time || "13:00");
       setAreasText(
@@ -167,7 +173,7 @@ export default function AnnouncementModal({
       setRestorationStage("outage");
       setActualRestoredAt("");
       setUnit(DEFAULT_UNIT);
-      setDate("2026-11-17");
+      setDate(getWitaTodayIso());
       setStartTime("09:00");
       setEndTime("13:00");
       setAreasText("");
@@ -395,6 +401,7 @@ export default function AnnouncementModal({
             new Date().toISOString()
           : "";
 
+      let savedOutageId = editingOutage?.id || null;
       if (isEditMode) {
         await updateOutage(editingOutage.id, {
           title,
@@ -417,7 +424,7 @@ export default function AnnouncementModal({
           source_url: sourceUrl,
         });
       } else {
-        await createOutage(
+        savedOutageId = await createOutage(
           {
             title,
             status,
@@ -442,6 +449,10 @@ export default function AnnouncementModal({
         );
       }
 
+      if (savedOutageId && onOutageSaved) {
+        await Promise.resolve(onOutageSaved(savedOutageId, editingOutage));
+      }
+
       if (unresolved.length > 0) {
         console.info(
           "Lokasi belum ditemukan koordinat OSM-nya:",
@@ -460,9 +471,10 @@ export default function AnnouncementModal({
       onClose();
     } catch (error) {
       setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : "Gagal menyimpan pengumuman ke database."
+        getReadableFirestoreError(
+          error,
+          "Gagal menyimpan pengumuman ke database."
+        )
       );
     } finally {
       setIsSubmitting(false);
@@ -481,26 +493,26 @@ export default function AnnouncementModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/45 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
         >
           <motion.div
             initial={{ opacity: 0, y: 20, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 16, scale: 0.98 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-t-3xl border border-white/80 bg-white/90 p-5 shadow-2xl ring-1 ring-slate-900/10 backdrop-blur-2xl sm:rounded-2xl sm:p-6"
+            className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-t-3xl border border-[var(--pls-border)] bg-[var(--pls-surface)] p-5 shadow-2xl sm:rounded-2xl sm:p-6"
           >
-            <div className="flex items-start justify-between gap-4 border-b border-slate-200/70 pb-4">
+            <div className="flex items-start justify-between gap-4 border-b border-[var(--pls-divider)] pb-4">
               <div>
                 <h2
                   id="modal-input-title"
-                  className="text-lg font-bold text-slate-900"
+                  className="text-lg font-bold text-[var(--pls-text)]"
                 >
                   {isEditMode
                     ? "Edit Pengumuman Pemadaman"
                     : "Input Pengumuman Pemadaman"}
                 </h2>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                <p className="mt-1 text-xs leading-relaxed text-[var(--pls-text-muted)]">
                   {isEditMode
                     ? "Perbarui jadwal, rentang jam, atau daftar lokasi terdampak lalu simpan perubahan ke database real-time."
                     : "Unggah poster/gambar pengumuman PLN, tempel teks WhatsApp, atau isi formulir manual. Data tersimpan real-time dan dipetakan ke peta Samarinda."}
@@ -511,25 +523,25 @@ export default function AnnouncementModal({
                 onClick={onClose}
                 disabled={isSubmitting || isParsingImage}
                 aria-label="Tutup jendela input"
-                className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50"
+                className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl text-[var(--pls-text-subtle)] transition-colors hover:bg-[var(--pls-surface-hover)] hover:text-[var(--pls-text)] disabled:opacity-50"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
 
             {!user ? (
-              <div className="mt-5 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-5 text-center">
-                <p className="text-sm font-semibold text-slate-900">
+              <div className="mt-5 rounded-2xl border border-[var(--pls-border)] bg-[var(--pls-surface-muted)] p-5 text-center">
+                <p className="text-sm font-semibold text-[var(--pls-text)]">
                   Masuk Pengelola untuk Mengakses Menu Input
                 </p>
-                <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-slate-600">
+                <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-[var(--pls-text-muted)]">
                   Masuk dengan akun Google pengelola untuk menerbitkan atau
                   memperbarui jadwal pemadaman di database real-time.
                 </p>
                 {authError && (
                   <div
                     role="alert"
-                    className="mx-auto mt-3 max-w-md rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900"
+                    className="mx-auto mt-3 max-w-md rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-200"
                   >
                     {authError}
                   </div>
@@ -547,18 +559,18 @@ export default function AnnouncementModal({
                 </button>
               </div>
             ) : !isAdmin ? (
-              <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50/80 p-5 text-center">
-                <p className="text-sm font-semibold text-slate-900">
+              <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50/80 p-5 text-center dark:border-amber-800/60 dark:bg-amber-950/45">
+                <p className="text-sm font-semibold text-[var(--pls-text)]">
                   Akun bukan pengelola ({user.email})
                 </p>
-                <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-slate-600">
+                <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-[var(--pls-text-muted)]">
                   Hanya akun pengelola terverifikasi yang memiliki izin untuk
                   menambahkan atau mengubah jadwal pemadaman.
                 </p>
                 <button
                   type="button"
                   onClick={onSignOut}
-                  className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50"
+                  className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--pls-border)] bg-[var(--pls-surface)] px-4 py-2 text-xs font-semibold text-[var(--pls-text)] transition-colors hover:bg-[var(--pls-surface-hover)]"
                 >
                   <LogOut className="h-4 w-4" aria-hidden="true" />
                   <span>Keluar &amp; Ganti Akun</span>
@@ -566,10 +578,10 @@ export default function AnnouncementModal({
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 text-xs">
-                  <div className="flex items-center gap-2 text-slate-700">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pls-border)] bg-[var(--pls-surface-muted)] px-3.5 py-2.5 text-xs">
+                  <div className="flex items-center gap-2 text-[var(--pls-text)]">
                     <ShieldCheck
-                      className="h-4 w-4 shrink-0 text-emerald-600"
+                      className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
                       aria-hidden="true"
                     />
                     <span className="font-medium">
@@ -599,7 +611,7 @@ export default function AnnouncementModal({
                           type="button"
                           onClick={onCompleteExpired}
                           disabled={isCompletingExpired || isSubmitting}
-                          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100 disabled:opacity-60"
+                          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100 disabled:opacity-60 dark:border-emerald-700/60 dark:bg-emerald-950/60 dark:text-emerald-200 dark:hover:bg-emerald-900/60"
                         >
                           <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>
@@ -613,7 +625,7 @@ export default function AnnouncementModal({
                       type="button"
                       disabled={!Array.isArray(allOutages) || allOutages.length === 0}
                       onClick={() => exportOutagesToCsv(allOutages)}
-                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-cyan-200 bg-white px-2.5 py-1 text-xs font-medium text-cyan-900 transition-colors hover:bg-cyan-50 disabled:opacity-50"
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-cyan-200 bg-[var(--pls-surface)] px-2.5 py-1 text-xs font-medium text-cyan-900 transition-colors hover:bg-cyan-50 disabled:opacity-50 dark:border-cyan-800/60 dark:text-cyan-200 dark:hover:bg-cyan-950/50"
                     >
                       <Download className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Ekspor CSV</span>
@@ -621,7 +633,7 @@ export default function AnnouncementModal({
                     <button
                       type="button"
                       onClick={onSignOut}
-                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100"
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--pls-border)] bg-[var(--pls-surface)] px-2.5 py-1 text-xs font-medium text-[var(--pls-text-muted)] transition-colors hover:bg-[var(--pls-surface-hover)] hover:text-[var(--pls-text)]"
                     >
                       <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Keluar</span>
@@ -629,14 +641,14 @@ export default function AnnouncementModal({
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 p-3.5">
+                <div className="rounded-xl border border-[var(--pls-border)] bg-[var(--pls-surface-muted)] p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label
                       htmlFor="raw-announcement-paste"
-                      className="flex items-center gap-1.5 text-xs font-semibold text-slate-800"
+                      className="flex items-center gap-1.5 text-xs font-semibold text-[var(--pls-text)]"
                     >
                       <Sparkles
-                        className="h-3.5 w-3.5 text-amber-600"
+                        className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400"
                         aria-hidden="true"
                       />
                       <span>Impor Cepat: Poster Gambar atau Teks WhatsApp</span>
@@ -653,7 +665,7 @@ export default function AnnouncementModal({
                         type="button"
                         disabled={isParsingImage || isSubmitting}
                         onClick={() => imageInputRef.current?.click()}
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-cyan-950 transition-colors hover:bg-cyan-100 disabled:opacity-60"
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-cyan-950 transition-colors hover:bg-cyan-100 disabled:opacity-60 dark:border-cyan-800/60 dark:bg-cyan-950/55 dark:text-cyan-200 dark:hover:bg-cyan-900/60"
                       >
                         {isParsingImage ? (
                           <Loader2
@@ -674,7 +686,7 @@ export default function AnnouncementModal({
                         type="button"
                         disabled={isParsingImage || isSubmitting}
                         onClick={handleAutoParse}
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-100 disabled:opacity-60"
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--pls-border)] bg-[var(--pls-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--pls-text)] transition-colors hover:bg-[var(--pls-surface-hover)] disabled:opacity-60"
                       >
                         <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Urai Teks Otomatis</span>
@@ -683,14 +695,14 @@ export default function AnnouncementModal({
                   </div>
 
                   {posterPreviewUrl && (
-                    <div className="mt-2.5 flex items-center gap-3 rounded-lg border border-cyan-100 bg-white p-2">
+                    <div className="mt-2.5 flex items-center gap-3 rounded-lg border border-[var(--pls-border)] bg-[var(--pls-surface)] p-2">
                       <img
                         src={posterPreviewUrl}
                         alt="Pratinjau poster pengumuman PLN"
-                        className="h-14 w-14 shrink-0 rounded-md object-cover ring-1 ring-slate-200"
+                        className="h-14 w-14 shrink-0 rounded-md object-cover ring-1 ring-[var(--pls-border)]"
                       />
-                      <div className="min-w-0 flex-1 text-xs text-slate-600">
-                        <p className="font-semibold text-slate-800">
+                      <div className="min-w-0 flex-1 text-xs text-[var(--pls-text-muted)]">
+                        <p className="font-semibold text-[var(--pls-text)]">
                           Poster pengumuman diunggah
                         </p>
                         <p className="truncate text-[11px]">
@@ -703,7 +715,7 @@ export default function AnnouncementModal({
                         type="button"
                         onClick={() => setPosterPreviewUrl("")}
                         aria-label="Hapus pratinjau poster"
-                        className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        className="rounded-lg p-1 text-[var(--pls-text-subtle)] hover:bg-[var(--pls-surface-hover)] hover:text-[var(--pls-text)]"
                       >
                         <X className="h-4 w-4" aria-hidden="true" />
                       </button>
@@ -716,10 +728,10 @@ export default function AnnouncementModal({
                     value={rawText}
                     onChange={(e) => setRawText(e.target.value)}
                     placeholder={SAMPLE_PASTE_PLACEHOLDER}
-                    className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-[#007A91] focus:outline-none"
+                    className="mt-2 w-full rounded-lg border border-[var(--pls-border)] bg-[var(--pls-surface)] p-2.5 text-xs leading-relaxed text-[var(--pls-text)] placeholder:text-[var(--pls-text-subtle)] focus:border-[var(--pls-brand)] focus:outline-none"
                   />
                   {parseFeedback && (
-                    <p className="mt-1.5 text-xs font-medium text-emerald-700">
+                    <p className="mt-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
                       {parseFeedback}
                     </p>
                   )}
@@ -729,7 +741,7 @@ export default function AnnouncementModal({
                   <div className="sm:col-span-2">
                     <label
                       htmlFor="outage-title"
-                      className="mb-1 block text-xs font-semibold text-slate-700"
+                      className="mb-1 block text-xs font-semibold text-[var(--pls-text-muted)]"
                     >
                       Judul Pengumuman
                     </label>
@@ -741,14 +753,14 @@ export default function AnnouncementModal({
                       maxLength={160}
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
-                      className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#007A91] focus:outline-none"
+                      className="min-h-[42px] w-full rounded-lg border border-[var(--pls-border)] bg-[var(--pls-surface)] px-3 py-2 text-sm text-[var(--pls-text)] focus:border-[var(--pls-brand)] focus:outline-none"
                     />
                   </div>
 
                   <div>
                     <label
                       htmlFor="outage-status"
-                      className="mb-1 block text-xs font-semibold text-slate-700"
+                      className="mb-1 block text-xs font-semibold text-[var(--pls-text-muted)]"
                     >
                       Status Publikasi
                     </label>
@@ -762,9 +774,10 @@ export default function AnnouncementModal({
                           setRestorationStage("restored");
                         }
                       }}
-                      className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#007A91] focus:outline-none"
+                      className="min-h-[42px] w-full rounded-lg border border-[var(--pls-border)] bg-[var(--pls-surface)] px-3 py-2 text-sm text-[var(--pls-text)] focus:border-[var(--pls-brand)] focus:outline-none"
                     >
                       <option value="scheduled">Pemadaman terjadwal</option>
+                      <option value="citizen_report">Laporan Warga</option>
                       <option value="completed">Selesai</option>
                     </select>
                   </div>
@@ -772,7 +785,7 @@ export default function AnnouncementModal({
                   <div>
                     <label
                       htmlFor="outage-category"
-                      className="mb-1 block text-xs font-semibold text-slate-700"
+                      className="mb-1 block text-xs font-semibold text-[var(--pls-text-muted)]"
                     >
                       Kategori Penyebab
                     </label>
@@ -780,7 +793,7 @@ export default function AnnouncementModal({
                       id="outage-category"
                       value={category}
                       onChange={(e) => setCategory(e.target.value)}
-                      className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#007A91] focus:outline-none"
+                      className="min-h-[42px] w-full rounded-lg border border-[var(--pls-border)] bg-[var(--pls-surface)] px-3 py-2 text-sm text-[var(--pls-text)] focus:border-[var(--pls-brand)] focus:outline-none"
                     >
                       <option value="maintenance">Pemeliharaan Terencana</option>
                       <option value="emergency">Gangguan / Darurat</option>
@@ -792,7 +805,7 @@ export default function AnnouncementModal({
                   <div>
                     <label
                       htmlFor="outage-restoration-stage"
-                      className="mb-1 block text-xs font-semibold text-slate-700"
+                      className="mb-1 block text-xs font-semibold text-[var(--pls-text-muted)]"
                     >
                       Tahap Pemulihan
                     </label>
@@ -801,7 +814,7 @@ export default function AnnouncementModal({
                       value={status === "completed" ? "restored" : restorationStage}
                       onChange={(e) => setRestorationStage(e.target.value)}
                       disabled={status === "completed"}
-                      className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#007A91] focus:outline-none disabled:bg-slate-100"
+                      className="min-h-[42px] w-full rounded-lg border border-[var(--pls-border)] bg-[var(--pls-surface)] px-3 py-2 text-sm text-[var(--pls-text)] focus:border-[var(--pls-brand)] focus:outline-none disabled:bg-[var(--pls-surface-muted)] disabled:opacity-65"
                     >
                       <option value="outage">Sedang Penanganan</option>
                       <option value="gradual_restoration">Pemulihan Bertahap</option>
@@ -813,7 +826,7 @@ export default function AnnouncementModal({
                   <div>
                     <label
                       htmlFor="outage-unit"
-                      className="mb-1 block text-xs font-semibold text-slate-700"
+                      className="mb-1 block text-xs font-semibold text-[var(--pls-text-muted)]"
                     >
                       Unit PLN
                     </label>
@@ -825,14 +838,14 @@ export default function AnnouncementModal({
                       maxLength={140}
                       value={unit}
                       onChange={(e) => setUnit(e.target.value)}
-                      className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#007A91] focus:outline-none"
+                      className="min-h-[42px] w-full rounded-lg border border-[var(--pls-border)] bg-[var(--pls-surface)] px-3 py-2 text-sm text-[var(--pls-text)] focus:border-[var(--pls-brand)] focus:outline-none"
                     />
                   </div>
 
                   <div>
                     <label
                       htmlFor="outage-date"
-                      className="mb-1 block text-xs font-semibold text-slate-700"
+                      className="mb-1 block text-xs font-semibold text-[var(--pls-text-muted)]"
                     >
                       Tanggal
                     </label>
@@ -842,7 +855,7 @@ export default function AnnouncementModal({
                       required
                       value={date}
                       onChange={(e) => setDate(e.target.value)}
-                      className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                      className="min-h-[42px] w-full rounded-lg border border-[var(--pls-border)] bg-[var(--pls-surface)] px-3 py-2 text-sm text-[var(--pls-text)] focus:border-[var(--pls-brand)] focus:outline-none"
                     />
                   </div>
 
@@ -850,7 +863,7 @@ export default function AnnouncementModal({
                     <div>
                       <label
                         htmlFor="outage-start"
-                        className="mb-1 block text-xs font-semibold text-slate-700"
+                        className="mb-1 block text-xs font-semibold text-[var(--pls-text-muted)]"
                       >
                         Jam Mulai (WITA)
                       </label>
@@ -860,13 +873,13 @@ export default function AnnouncementModal({
                         required
                         value={startTime}
                         onChange={(e) => setStartTime(e.target.value)}
-                        className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                        className="min-h-[42px] w-full rounded-lg border border-[var(--pls-border)] bg-[var(--pls-surface)] px-2.5 py-2 text-sm text-[var(--pls-text)] focus:border-[var(--pls-brand)] focus:outline-none"
                       />
                     </div>
                     <div>
                       <label
                         htmlFor="outage-end"
-                        className="mb-1 block text-xs font-semibold text-slate-700"
+                        className="mb-1 block text-xs font-semibold text-[var(--pls-text-muted)]"
                       >
                         Jam Selesai (WITA)
                       </label>
@@ -876,7 +889,7 @@ export default function AnnouncementModal({
                         required
                         value={endTime}
                         onChange={(e) => setEndTime(e.target.value)}
-                        className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                        className="min-h-[42px] w-full rounded-lg border border-[var(--pls-border)] bg-[var(--pls-surface)] px-2.5 py-2 text-sm text-[var(--pls-text)] focus:border-[var(--pls-brand)] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -885,7 +898,7 @@ export default function AnnouncementModal({
                     <div className="sm:col-span-2">
                       <label
                         htmlFor="outage-actual-restored"
-                        className="mb-1 block text-xs font-semibold text-slate-700"
+                        className="mb-1 block text-xs font-semibold text-[var(--pls-text-muted)]"
                       >
                         Jam Realisasi Listrik Pulih (WITA, Opsional)
                       </label>
@@ -894,7 +907,7 @@ export default function AnnouncementModal({
                         type="time"
                         value={actualRestoredAt}
                         onChange={(e) => setActualRestoredAt(e.target.value)}
-                        className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#007A91] focus:outline-none sm:w-52"
+                        className="min-h-[42px] w-full rounded-lg border border-[var(--pls-border)] bg-[var(--pls-surface)] px-3 py-2 text-sm text-[var(--pls-text)] focus:border-[var(--pls-brand)] focus:outline-none sm:w-52"
                       />
                     </div>
                   )}
@@ -902,13 +915,13 @@ export default function AnnouncementModal({
                   <div className="sm:col-span-2">
                     <label
                       htmlFor="outage-areas"
-                      className="mb-1 flex flex-wrap items-center justify-between gap-1 text-xs font-semibold text-slate-700"
+                      className="mb-1 flex flex-wrap items-center justify-between gap-1 text-xs font-semibold text-[var(--pls-text-muted)]"
                     >
                       <span>
                         Daftar Wilayah / Jalan Terdampak (1 per baris atau pisah
                         koma)
                       </span>
-                      <span className="font-mono text-[11px] font-medium text-slate-500 tabular-nums">
+                      <span className="font-mono text-[11px] font-medium text-[var(--pls-text-subtle)] tabular-nums">
                         {
                           areasText
                             .split(/\n|,/)
@@ -925,14 +938,14 @@ export default function AnnouncementModal({
                       value={areasText}
                       onChange={(e) => setAreasText(e.target.value)}
                       placeholder="Jl. Gerilya&#10;Jl. Pelita&#10;Perumahan Griyatama"
-                      className="w-full rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#007A91] focus:outline-none"
+                      className="w-full rounded-lg border border-[var(--pls-border)] bg-[var(--pls-surface)] p-3 text-sm text-[var(--pls-text)] placeholder:text-[var(--pls-text-subtle)] focus:border-[var(--pls-brand)] focus:outline-none"
                     />
                   </div>
 
                   <div className="sm:col-span-2">
                     <label
                       htmlFor="outage-facilities"
-                      className="mb-1 block text-xs font-semibold text-slate-700"
+                      className="mb-1 block text-xs font-semibold text-[var(--pls-text-muted)]"
                     >
                       Fasilitas Publik Terdampak (Opsional, pisah koma)
                     </label>
@@ -942,14 +955,14 @@ export default function AnnouncementModal({
                       value={facilitiesText}
                       onChange={(e) => setFacilitiesText(e.target.value)}
                       placeholder="Mis. Puskesmas Lempake, SDN 005 Samarinda, Kantor Kelurahan"
-                      className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#007A91] focus:outline-none"
+                      className="min-h-[42px] w-full rounded-lg border border-[var(--pls-border)] bg-[var(--pls-surface)] px-3 py-2 text-sm text-[var(--pls-text)] placeholder:text-[var(--pls-text-subtle)] focus:border-[var(--pls-brand)] focus:outline-none"
                     />
                   </div>
 
                   <div className="sm:col-span-2">
                     <label
                       htmlFor="outage-reason"
-                      className="mb-1 block text-xs font-semibold text-slate-700"
+                      className="mb-1 block text-xs font-semibold text-[var(--pls-text-muted)]"
                     >
                       Keterangan / Penyebab (Opsional)
                     </label>
@@ -960,13 +973,13 @@ export default function AnnouncementModal({
                       value={reason}
                       onChange={(e) => setReason(e.target.value)}
                       placeholder="Mis. Gangguan dan pemeliharaan pembangkit"
-                      className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                      className="min-h-[42px] w-full rounded-lg border border-[var(--pls-border)] bg-[var(--pls-surface)] px-3 py-2 text-sm text-[var(--pls-text)] placeholder:text-[var(--pls-text-subtle)] focus:border-[var(--pls-brand)] focus:outline-none"
                     />
                   </div>
                 </div>
 
                 {geocodeProgress && (
-                  <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+                  <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200">
                     <MapPinned className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>{geocodeProgress}</span>
                   </div>
@@ -975,7 +988,7 @@ export default function AnnouncementModal({
                 {errorMessage && (
                   <div
                     role="alert"
-                    className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-900"
+                    className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-900 dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-200"
                   >
                     <AlertCircle
                       className="mt-0.5 h-4 w-4 shrink-0"
@@ -985,12 +998,12 @@ export default function AnnouncementModal({
                   </div>
                 )}
 
-                <div className="flex flex-col-reverse gap-2 border-t border-slate-200/70 pt-4 sm:flex-row sm:justify-end">
+                <div className="flex flex-col-reverse gap-2 border-t border-[var(--pls-divider)] pt-4 sm:flex-row sm:justify-end">
                   <button
                     type="button"
                     onClick={onClose}
                     disabled={isSubmitting}
-                    className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[var(--pls-border)] bg-[var(--pls-surface)] px-4 py-2 text-sm font-medium text-[var(--pls-text)] hover:bg-[var(--pls-surface-hover)]"
                   >
                     Batal
                   </button>

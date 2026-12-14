@@ -1,70 +1,204 @@
 @import "tailwindcss";
 @import "leaflet/dist/leaflet.css";
+@custom-variant dark (&:where(.dark, .dark *));
 
-@theme {
-  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+:root,
+[data-theme="pln-day"] {
+  --pls-bg: #f1f7f9;
+  --pls-surface: #ffffff;
+  --pls-surface-muted: #f4f9fb;
+  --pls-surface-hover: #eaf4f7;
+  --pls-border: #dce8ee;
+  --pls-divider: #e9f1f5;
+  --pls-text: #0b1b24;
+  --pls-text-muted: #465f6d;
+  --pls-text-subtle: #647d8b;
+  --pls-brand: #007a91;
+  --pls-brand-strong: #005b6e;
+  --pls-brand-soft: #e6f6fa;
+  --pls-gold: #facc15;
+  --pls-gold-ink: #0f172a;
+  --pls-hero-from: #042b37;
+  --pls-hero-via: #005d72;
+  --pls-hero-to: #008ca6;
+  --pls-header-bg: rgba(255, 255, 255, 0.9);
+  --pls-glow-primary: rgba(0, 148, 178, 0.16);
+  --pls-glow-secondary: rgba(250, 204, 21, 0.14);
+}
+
+[data-theme="pln-volt"] {
+  --pls-bg: #f6f6ef;
+  --pls-surface: #ffffff;
+  --pls-surface-muted: #f7f6eb;
+  --pls-surface-hover: #f2f1dc;
+  --pls-border: #e3e2cf;
+  --pls-divider: #ecebde;
+  --pls-text: #101d22;
+  --pls-text-muted: #4a5a60;
+  --pls-text-subtle: #69797f;
+  --pls-brand: #005f73;
+  --pls-brand-strong: #004352;
+  --pls-brand-soft: #fef9c3;
+  --pls-gold: #eab308;
+  --pls-gold-ink: #0f172a;
+  --pls-hero-from: #091e24;
+  --pls-hero-via: #0e3d4a;
+  --pls-hero-to: #006a80;
+  --pls-header-bg: rgba(255, 254, 248, 0.92);
+  --pls-glow-primary: rgba(234, 179, 8, 0.22);
+  --pls-glow-secondary: rgba(0, 106, 128, 0.14);
+}
+
+.dark,
+[data-theme="pln-night"] {
+  --pls-bg: #071318;
+  --pls-surface: #0d1f27;
+  --pls-surface-muted: #122833;
+  --pls-surface-hover: #173442;
+  --pls-border: #1e3b49;
+  --pls-divider: #17303c;
+  --pls-text: #edf6f9;
+  --pls-text-muted: #a6c0cc;
+  --pls-text-subtle: #7f9ca9;
+  --pls-brand: #22d3ee;
+  --pls-brand-strong: #06b6d4;
+  --pls-brand-soft: rgba(34, 211, 238, 0.14);
+  --pls-gold: #fbbf24;
+  --pls-gold-ink: #091217;
+  --pls-hero-from: #041016;
+  --pls-hero-via: #072936;
+  --pls-hero-to: #005568;
+  --pls-header-bg: rgba(10, 25, 32, 0.9);
+  --pls-glow-primary: rgba(14, 165, 198, 0.2);
+  --pls-glow-secondary: rgba(251, 191, 36, 0.12);
 }
 
 @layer base {
   html {
-    font-family: var(--font-sans);
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     scroll-behavior: smooth;
-    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
   }
 
-  button,
-  a,
-  input,
-  select,
-  textarea {
-    &:focus-visible {
-      outline: 2px solid #007A91;
-      outline-offset: 2px;
-    }
+  body {
+    background-color: var(--pls-bg);
+    color: var(--pls-text);
+    text-rendering: optimizeLegibility;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: "Outfit", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--pls-brand);
+    outline-offset: 2px;
   }
 }
 
-/* Pastikan kontainer Leaflet berada di bawah sticky header */
+.font-display {
+  font-family: "Outfit", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.civic-card {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 28px -18px rgba(0, 72, 88, 0.16);
+}
+
+.dark .civic-card {
+  box-shadow: 0 1px 2px rgba(2, 6, 23, 0.45), 0 14px 32px -18px rgba(0, 0, 0, 0.65);
+}
+
+.font-mono {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Penyesuaian tampilan popup & kontrol Leaflet agar selaras dengan tema aplikasi & citra satelit */
 .leaflet-container {
-  font-family: var(--font-sans);
-  z-index: 1;
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background-color: #0b1322;
 }
 
 .leaflet-popup-content-wrapper {
-  border-radius: 14px;
-  border: 1px solid rgba(203, 213, 225, 0.85);
-  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
-  padding: 2px;
+  border-radius: 16px;
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  box-shadow: 0 16px 36px -8px rgba(15, 23, 42, 0.24);
+}
+
+.leaflet-popup-tip {
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.14);
 }
 
 .leaflet-popup-content {
   margin: 12px 14px;
-  font-family: var(--font-sans);
 }
 
-.leaflet-popup-tip {
-  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.1);
+.leaflet-bar {
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  border-radius: 14px !important;
+  overflow: hidden;
+  box-shadow: 0 10px 24px -6px rgba(2, 6, 23, 0.45) !important;
+}
+
+.leaflet-control-zoom a {
+  width: 38px !important;
+  height: 38px !important;
+  line-height: 38px !important;
+  background-color: rgba(15, 23, 42, 0.82) !important;
+  color: #f8fafc !important;
+  font-weight: 600 !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
+  backdrop-filter: blur(8px);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.leaflet-control-zoom a:last-child {
+  border-bottom: none !important;
+}
+
+.leaflet-control-zoom a:hover {
+  background-color: rgba(0, 122, 145, 0.92) !important;
+  color: #ffffff !important;
+}
+
+.leaflet-control-attribution {
+  font-size: 10px !important;
+  line-height: 1.4 !important;
+  padding: 3px 8px !important;
+  border-top-left-radius: 10px;
+  background: rgba(15, 23, 42, 0.72) !important;
+  color: #cbd5e1 !important;
+  backdrop-filter: blur(6px);
+}
+
+.leaflet-control-attribution a {
+  color: #7dd3fc !important;
 }
 
 .pls-custom-pin,
-.pls-cluster-pin,
-.pls-user-pin {
+.pls-user-pin,
+.pls-cluster-pin {
   background: transparent;
   border: none;
-  overflow: visible;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
+/* Utilitas bar gulir rapi pada tablet/mobile */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
 
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }

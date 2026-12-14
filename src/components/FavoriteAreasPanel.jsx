@@ -135,127 +135,113 @@ export default function FavoriteAreasPanel({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
       aria-label="Wilayah pantauan favorit dan pengingat pemadaman"
-      className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs"
+      className="civic-card flex h-full flex-col justify-between rounded-2xl border border-[var(--pls-border)] bg-[var(--pls-surface)] p-4 transition-colors sm:p-5"
     >
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-start gap-2.5 sm:items-center">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700 ring-1 ring-amber-200/80">
-            <Star className="h-4 w-4 fill-amber-400 text-amber-600" aria-hidden="true" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <h2 className="text-sm font-bold text-slate-900">
+      <div className="space-y-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex items-start gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-300">
+              <Star className="h-4.5 w-4.5 fill-amber-400" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-[var(--pls-text)] sm:text-base">
                 Wilayah Pantauan Saya
               </h2>
-              {favoriteAreas.length > 0 ? (
-                <span
-                  className={`text-xs font-semibold ${
-                    affectedFavoritesCount > 0
-                      ? "text-amber-800"
-                      : "text-emerald-700"
-                  }`}
-                >
-                  ·{" "}
-                  {affectedFavoritesCount > 0
-                    ? `${affectedFavoritesCount} lokasi masuk jadwal aktif`
-                    : `${favoriteAreas.length} lokasi terpantau aman`}
-                </span>
-              ) : (
-                <span className="text-xs text-slate-500">
-                  · Simpan hingga 5 jalan/perumahan untuk cek status &amp; pengingat cepat
-                </span>
-              )}
+              <p
+                className={`mt-0.5 text-xs font-medium ${
+                  favoriteAreas.length > 0
+                    ? affectedFavoritesCount > 0
+                      ? "text-amber-800 dark:text-amber-300"
+                      : "text-emerald-700 dark:text-emerald-400"
+                    : "text-[var(--pls-text-muted)]"
+                }`}
+              >
+                {favoriteAreas.length > 0
+                  ? affectedFavoritesCount > 0
+                    ? `${affectedFavoritesCount} dari ${favoriteAreas.length} lokasi masuk jadwal aktif`
+                    : `${favoriteAreas.length} lokasi terpantau aman`
+                  : "Simpan hingga 5 jalan/perumahan untuk pantauan & pengingat"}
+              </p>
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {favoriteAreas.length > 0 && favoriteAreas.length < 5 && (
+              <button
+                type="button"
+                onClick={() => setShowAddForm((prev) => !prev)}
+                aria-expanded={showAddForm}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--pls-border)] bg-[var(--pls-surface)] px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-[var(--pls-text)] transition-colors hover:border-[var(--pls-brand)] hover:bg-[var(--pls-surface-hover)]"
+              >
+                <Plus className="h-3.5 w-3.5 text-[var(--pls-brand)]" aria-hidden="true" />
+                <span>{showAddForm ? "Tutup" : "Tambah"}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={!notifications.isSupported}
+              onClick={handleToggleNotifications}
+              aria-pressed={notifications.enabled}
+              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                notifications.enabled
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 dark:border-emerald-700/60 dark:bg-emerald-950/60 dark:text-emerald-200 dark:hover:bg-emerald-900/60"
+                  : "border-[var(--pls-border)] bg-[var(--pls-surface)] text-[var(--pls-text)] hover:border-[var(--pls-brand)] hover:bg-[var(--pls-surface-hover)]"
+              }`}
+            >
+              {notifications.enabled ? (
+                <BellRing className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+              ) : notifications.permission === "denied" ? (
+                <BellOff className="h-3.5 w-3.5 text-[var(--pls-text-subtle)]" aria-hidden="true" />
+              ) : (
+                <Bell className="h-3.5 w-3.5 text-[var(--pls-brand)]" aria-hidden="true" />
+              )}
+              <span>
+                {notifications.enabled
+                  ? `Pengingat (${notifications.leadMinutes} mnt)`
+                  : "Aktifkan Pengingat"}
+              </span>
+            </button>
           </div>
         </div>
 
-        {/* Kontrol Pengingat Notifikasi PWA + Tombol Tambah Ringkas */}
-        <div className="flex flex-wrap items-center gap-2">
-          {favoriteAreas.length > 0 && favoriteAreas.length < 5 && (
-            <button
-              type="button"
-              onClick={() => setShowAddForm((prev) => !prev)}
-              aria-expanded={showAddForm}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-800 transition-colors hover:border-cyan-300 hover:bg-cyan-50/60"
-            >
-              <Plus className="h-3.5 w-3.5 text-[#007A91]" aria-hidden="true" />
-              <span>{showAddForm ? "Tutup" : "Tambah Wilayah"}</span>
-            </button>
-          )}
-
-          {notifications.enabled && (
+        {notifications.enabled && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--pls-divider)] pt-2.5 text-xs">
             <div
               role="group"
               aria-label="Waktu pengingat sebelum pemadaman"
-              className="flex items-center rounded-xl border border-slate-200 bg-slate-100/80 p-0.5 text-xs"
+              className="flex items-center gap-1 rounded-xl bg-[var(--pls-surface-muted)] p-1"
             >
               {[30, 60].map((mins) => (
                 <button
                   key={mins}
                   type="button"
                   onClick={() => notifications.setLeadMinutes(mins)}
-                  className={`min-h-[32px] rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition-colors ${
+                  className={`min-h-[34px] rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition-colors ${
                     notifications.leadMinutes === mins
-                      ? "bg-white text-[#005B6E] shadow-xs"
-                      : "text-slate-600 hover:text-slate-900"
+                      ? "bg-[var(--pls-surface)] text-[var(--pls-brand-strong)] shadow-2xs dark:text-[var(--pls-brand)]"
+                      : "text-[var(--pls-text-muted)] hover:text-[var(--pls-text)]"
                   }`}
                 >
-                  {mins} mnt
+                  {mins} mnt sebelum
                 </button>
               ))}
             </div>
-          )}
-
-          <button
-            type="button"
-            disabled={!notifications.isSupported}
-            onClick={handleToggleNotifications}
-            aria-pressed={notifications.enabled}
-            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-              notifications.enabled
-                ? "border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
-                : "border-slate-200 bg-white text-slate-800 hover:border-cyan-200 hover:bg-cyan-50/60"
-            }`}
-          >
-            {notifications.enabled ? (
-              <BellRing
-                className="h-3.5 w-3.5 text-emerald-700"
-                aria-hidden="true"
-              />
-            ) : notifications.permission === "denied" ? (
-              <BellOff
-                className="h-3.5 w-3.5 text-slate-500"
-                aria-hidden="true"
-              />
-            ) : (
-              <Bell className="h-3.5 w-3.5 text-[#007A91]" aria-hidden="true" />
-            )}
-            <span>
-              {notifications.enabled
-                ? `Pengingat Aktif (${notifications.leadMinutes} mnt)`
-                : "Aktifkan Pengingat"}
-            </span>
-          </button>
-
-          {notifications.enabled && (
             <button
               type="button"
               onClick={handleSendTest}
-              className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-slate-700 transition-colors hover:bg-slate-50"
+              className="inline-flex min-h-[34px] items-center rounded-lg border border-[var(--pls-border)] bg-[var(--pls-surface)] px-2.5 py-1 text-xs font-medium text-[var(--pls-text-muted)] hover:bg-[var(--pls-surface-hover)]"
             >
-              <span>{testSent ? "Terkirim" : "Uji Notifikasi"}</span>
+              {testSent ? "Terkirim" : "Uji Notifikasi"}
             </button>
-          )}
-        </div>
-      </div>
+          </div>
+        )}
 
-      {/* Form tambah lokasi favorit */}
-      {isFormVisible && (
-        <form
-          onSubmit={handleSubmit}
-          className="mt-3 flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:items-center"
-        >
-          <div className="relative flex-1">
+        {isFormVisible && (
+          <form
+            onSubmit={handleSubmit}
+            className="flex flex-col gap-2 border-t border-[var(--pls-divider)] pt-3 sm:flex-row sm:items-center"
+          >
             <label htmlFor="favorite-area-input" className="sr-only">
               Tambah nama jalan atau perumahan favorit
             </label>
@@ -269,60 +255,61 @@ export default function FavoriteAreasPanel({
               }}
               maxLength={80}
               disabled={favoriteAreas.length >= 5}
-              placeholder="Tambah jalan/perumahan favorit Anda (mis. Jl. Pelita, Sempaja)..."
-              className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#007A91] focus:bg-white focus:outline-none sm:text-sm"
+              placeholder="Tambah jalan/perumahan (mis. Jl. Pelita)..."
+              className="min-h-[44px] flex-1 rounded-xl border border-[var(--pls-border)] bg-[var(--pls-surface-muted)] px-3.5 py-2 text-sm text-[var(--pls-text)] placeholder:text-[var(--pls-text-subtle)] focus:border-[var(--pls-brand)] focus:bg-[var(--pls-surface)] focus:outline-none"
             />
-          </div>
-          <button
-            type="submit"
-            disabled={favoriteAreas.length >= 5}
-            className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#006B80] to-[#008EA8] px-4 py-2 text-xs font-semibold whitespace-nowrap text-white shadow-xs transition-all hover:from-[#005B6E] hover:to-[#007A91] disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Simpan Wilayah</span>
-          </button>
-        </form>
-      )}
+            <button
+              type="submit"
+              disabled={favoriteAreas.length >= 5}
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#006B80] to-[#008EA8] px-4 py-2 text-xs font-semibold whitespace-nowrap text-white shadow-xs transition-all hover:from-[#005B6E] hover:to-[#007A91] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Simpan Wilayah</span>
+            </button>
+          </form>
+        )}
 
-      {feedback && (
-        <p role="alert" className="mt-2 text-xs font-medium text-amber-800">
-          {feedback}
-        </p>
-      )}
+        {feedback && (
+          <p role="alert" className="text-xs font-medium text-amber-800 dark:text-amber-300">
+            {feedback}
+          </p>
+        )}
+      </div>
 
-      {/* Daftar wilayah favorit atau saran cepat */}
       {areaStatuses.length > 0 ? (
-        <ul className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="mt-3 divide-y divide-[var(--pls-divider)] border-t border-[var(--pls-divider)]">
           {areaStatuses.map(({ area, match }) => (
             <li
               key={area}
-              className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs transition-colors ${
-                match
-                  ? "border-amber-200 bg-amber-50/70"
-                  : "border-emerald-200/80 bg-emerald-50/45"
-              }`}
+              className="flex min-h-[54px] items-center justify-between gap-2 py-2 text-xs"
             >
               <button
                 type="button"
                 onClick={() => onFilterByArea?.(area)}
                 title={`Saring pengumuman untuk ${area}`}
-                className="min-w-0 flex-1 py-0.5 text-left"
+                className="min-w-0 flex-1 py-1 text-left"
               >
-                <span className="flex items-center gap-1.5 font-semibold text-slate-900">
+                <span className="flex items-center gap-2 font-semibold text-[var(--pls-text)]">
                   {match ? (
                     <ShieldAlert
-                      className="h-3.5 w-3.5 shrink-0 text-amber-600"
+                      className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
                       aria-hidden="true"
                     />
                   ) : (
                     <CheckCircle2
-                      className="h-3.5 w-3.5 shrink-0 text-emerald-600"
+                      className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
                       aria-hidden="true"
                     />
                   )}
                   <span className="truncate">{area}</span>
                 </span>
-                <span className="mt-0.5 block truncate text-[11px] leading-snug text-slate-600">
+                <span
+                  className={`mt-0.5 block truncate pl-6 text-[11px] leading-snug ${
+                    match
+                      ? "font-medium text-amber-800 dark:text-amber-300"
+                      : "text-[var(--pls-text-subtle)]"
+                  }`}
+                >
                   {match
                     ? `${match.live.badgeText} · ${match.dateText} (${match.timeText})`
                     : "Aman · Tidak ada jadwal aktif"}
@@ -332,24 +319,24 @@ export default function FavoriteAreasPanel({
                 type="button"
                 onClick={() => onRemoveFavoriteArea(area)}
                 aria-label={`Hapus ${area} dari Wilayah Saya`}
-                className="flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-white hover:text-slate-900"
+                className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl text-[var(--pls-text-subtle)] transition-colors hover:bg-[var(--pls-surface-hover)] hover:text-[var(--pls-text)]"
               >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </li>
           ))}
         </ul>
       ) : (
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
-          <span className="mr-1 font-medium text-slate-500">Contoh cepat:</span>
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[var(--pls-divider)] pt-3 text-xs text-[var(--pls-text-muted)]">
+          <span className="mr-1 font-medium text-[var(--pls-text-subtle)]">Tambah cepat:</span>
           {QUICK_SUGGESTIONS.map((suggestion) => (
             <button
               key={suggestion}
               type="button"
               onClick={() => onAddFavoriteArea(suggestion)}
-              className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1 text-xs font-medium whitespace-nowrap text-slate-700 transition-colors hover:border-cyan-300 hover:bg-cyan-50/70 hover:text-cyan-950"
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[var(--pls-border)] bg-[var(--pls-surface-muted)] px-2.5 py-1 text-xs font-medium whitespace-nowrap text-[var(--pls-text)] transition-colors hover:border-[var(--pls-brand)] hover:bg-[var(--pls-surface-hover)]"
             >
-              <Plus className="h-3 w-3 text-[#007A91]" aria-hidden="true" />
+              <Plus className="h-3 w-3 text-[var(--pls-brand)]" aria-hidden="true" />
               <span>{suggestion}</span>
             </button>
           ))}

@@ -3,6 +3,7 @@ import {
   deleteDoc,
   deleteField,
   doc,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -66,21 +67,92 @@ export function saveCachedVerifications(items) {
   }
 }
 
+export function sanitizeReporterLabel(rawValue, fallback = "Warga Samarinda") {
+  const cleaned = String(rawValue || "")
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "")
+    .replace(/@/g, "")
+    .replace(/(?:\+?62|0)\d[\d\s-]{7,15}\d/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60);
+  return cleaned.length >= 2 ? cleaned : fallback;
+}
+
 export function loadCachedVerifications() {
   if (typeof window === "undefined") return [];
   try {
     const raw = window.localStorage.getItem(VERIFICATIONS_CACHE_KEY);
-    if (!raw) return [];
+    if (!raw || raw.length > 350_000) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item) =>
-        item &&
-        typeof item === "object" &&
-        typeof item.id === "string" &&
-        typeof item.areaName === "string" &&
-        isWithinSamarindaBounds(Number(item.lat), Number(item.lng))
-    );
+    return parsed
+      .filter(
+        (item) =>
+          item &&
+          typeof item === "object" &&
+          !Array.isArray(item) &&
+          typeof item.id === "string" &&
+          /^[a-zA-Z0-9_-]{1,128}$/.test(item.id) &&
+          typeof item.areaName === "string" &&
+          item.areaName.trim().length >= 2 &&
+          ["outage", "power_on"].includes(item.condition) &&
+          isWithinSamarindaBounds(Number(item.lat), Number(item.lng))
+      )
+      .slice(0, 120)
+      .map((item) => {
+        const normalized = {
+          id: item.id,
+          condition: item.condition,
+          areaName: item.areaName.trim().slice(0, 160),
+          lat: Number(Number(item.lat).toFixed(6)),
+          lng: Number(Number(item.lng).toFixed(6)),
+          coordinateSource:
+            typeof item.coordinateSource === "string" && item.coordinateSource.trim()
+              ? item.coordinateSource.trim().slice(0, 100)
+              : "Lokasi Samarinda",
+          reporterLabel: sanitizeReporterLabel(item.reporterLabel),
+          timezone: "Asia/Makassar",
+          adminStatus: ["pending", "verified", "rejected"].includes(item.adminStatus)
+            ? item.adminStatus
+            : undefined,
+        };
+        if (typeof item.district === "string" && item.district.trim()) {
+          normalized.district = item.district.trim().slice(0, 80);
+        }
+        if (
+          typeof item.relatedScheduleTitle === "string" &&
+          item.relatedScheduleTitle.trim()
+        ) {
+          normalized.relatedScheduleTitle = item.relatedScheduleTitle
+            .trim()
+            .slice(0, 160);
+        }
+        if (typeof item.note === "string" && item.note.trim()) {
+          normalized.note = item.note.trim().slice(0, 300);
+        }
+        if (typeof item.adminNote === "string" && item.adminNote.trim()) {
+          normalized.adminNote = item.adminNote.trim().slice(0, 300);
+        }
+        if (
+          typeof item.promotedOutageId === "string" &&
+          /^[a-zA-Z0-9_-]{1,128}$/.test(item.promotedOutageId)
+        ) {
+          normalized.promotedOutageId = item.promotedOutageId;
+        }
+        if (typeof item.createdBy === "string" && item.createdBy.trim()) {
+          normalized.createdBy = item.createdBy.trim().slice(0, 128);
+        }
+        if (typeof item.createdAtIso === "string" && item.createdAtIso.trim()) {
+          normalized.createdAtIso = item.createdAtIso.trim().slice(0, 40);
+        }
+        if (typeof item.updatedAtIso === "string" && item.updatedAtIso.trim()) {
+          normalized.updatedAtIso = item.updatedAtIso.trim().slice(0, 40);
+        }
+        if (typeof item.verifiedAtIso === "string" && item.verifiedAtIso.trim()) {
+          normalized.verifiedAtIso = item.verifiedAtIso.trim().slice(0, 40);
+        }
+        return normalized;
+      });
   } catch {
     return [];
   }
@@ -104,7 +176,8 @@ export function subscribeToVerifications(onData, onError) {
   const pathForOnSnapshot = "verifications";
   const verificationsQuery = query(
     collection(db, pathForOnSnapshot),
-    where("timezone", "==", "Asia/Makassar")
+    where("timezone", "==", "Asia/Makassar"),
+    limit(120)
   );
 
   return onSnapshot(
@@ -117,6 +190,7 @@ export function subscribeToVerifications(onData, onError) {
           ...data,
           createdAtIso: normalizeTimestamp(data.createdAt),
           updatedAtIso: normalizeTimestamp(data.updatedAt) || normalizeTimestamp(data.createdAt),
+          verifiedAtIso: normalizeTimestamp(data.verifiedAt),
         };
       });
 
@@ -175,15 +249,11 @@ export async function createCitizenVerification(input, user) {
     coordinateSource = "Titik pusat Samarinda (penanda awal)";
   }
 
-  const rawReporter = String(
+  const rawReporter =
     input.reporterLabel ||
-      (user.displayName ? user.displayName.split(" ")[0] : "") ||
-      "Warga Samarinda"
-  )
-    .trim()
-    .slice(0, 60);
-  const reporterLabel =
-    rawReporter.length >= 2 ? rawReporter : "Warga Samarinda";
+    (user.displayName ? user.displayName.split(" ")[0] : "") ||
+    "Warga Samarinda";
+  const reporterLabel = sanitizeReporterLabel(rawReporter, "Warga Samarinda");
 
   const docId = `verif-${Date.now()}-${Math.random()
     .toString(36)
@@ -247,6 +317,61 @@ export async function updateCitizenVerification(
     updates.note = trimmed ? trimmed : deleteField();
   }
 
+  try {
+    await updateDoc(doc(db, "verifications", verificationId), updates);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+/**
+ * Memverifikasi, menolak, atau memperbarui catatan tindak lanjut admin atas laporan warga.
+ */
+export async function moderateCitizenVerification(
+  verificationId,
+  moderationInput,
+  adminUser
+) {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(String(verificationId || ""))) {
+    throw new Error("ID verifikasi tidak valid.");
+  }
+  if (!adminUser?.uid || !adminUser?.emailVerified) {
+    throw new Error("Hanya akun admin terverifikasi yang dapat memoderasi laporan warga.");
+  }
+
+  const nextStatus = ["pending", "verified", "rejected"].includes(
+    moderationInput?.adminStatus
+  )
+    ? moderationInput.adminStatus
+    : "verified";
+
+  const updates = {
+    adminStatus: nextStatus,
+    verifiedBy: adminUser.uid,
+    verifiedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (
+    moderationInput?.condition === "outage" ||
+    moderationInput?.condition === "power_on"
+  ) {
+    updates.condition = moderationInput.condition;
+  }
+
+  if (typeof moderationInput?.adminNote === "string") {
+    const trimmed = moderationInput.adminNote.trim().slice(0, 300);
+    updates.adminNote = trimmed ? trimmed : deleteField();
+  }
+
+  if (typeof moderationInput?.promotedOutageId === "string") {
+    const trimmedId = moderationInput.promotedOutageId.trim().slice(0, 128);
+    if (trimmedId) {
+      updates.promotedOutageId = trimmedId;
+    }
+  }
+
+  const path = `verifications/${verificationId}`;
   try {
     await updateDoc(doc(db, "verifications", verificationId), updates);
   } catch (error) {

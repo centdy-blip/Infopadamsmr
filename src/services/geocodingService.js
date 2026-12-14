@@ -14,13 +14,47 @@ const KNOWN_AREA_LOOKUP_CI = new Map(
 
 let memoryCache = null;
 
+function isValidCachedPin(entry) {
+  if (!entry || typeof entry !== "object") return false;
+  const lat = Number(entry.lat);
+  const lng = Number(entry.lng);
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= -1.2 &&
+    lat <= 0.2 &&
+    lng >= 116.5 &&
+    lng <= 118.0
+  );
+}
+
 function loadCache() {
   if (memoryCache !== null) {
     return memoryCache;
   }
   try {
     const raw = localStorage.getItem(CACHE_STORAGE_KEY);
-    memoryCache = raw ? JSON.parse(raw) : {};
+    if (!raw || raw.length > 250_000) {
+      memoryCache = {};
+      return memoryCache;
+    }
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      memoryCache = {};
+      return memoryCache;
+    }
+    const sanitized = {};
+    for (const [key, val] of Object.entries(parsed).slice(0, 300)) {
+      if (typeof key === "string" && isValidCachedPin(val)) {
+        sanitized[key] = {
+          lat: Number(val.lat),
+          lng: Number(val.lng),
+          displayName: String(val.displayName || key).slice(0, 240),
+          source: String(val.source || "OpenStreetMap Nominatim").slice(0, 100),
+        };
+      }
+    }
+    memoryCache = sanitized;
   } catch {
     memoryCache = {};
   }
@@ -28,9 +62,11 @@ function loadCache() {
 }
 
 function saveCache(cache) {
-  memoryCache = cache;
+  const entries = Object.entries(cache || {}).slice(-300);
+  const bounded = Object.fromEntries(entries);
+  memoryCache = bounded;
   try {
-    localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(cache));
+    localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(bounded));
   } catch {
     // Abaikan jika penyimpanan penuh
   }
